@@ -2350,6 +2350,7 @@ void dynamicsCachesMatchFreshModel(const model::SolverMode mode)
 }
 }
 void addQPRegressionTests(TestContainer &tests);
+void addSensitivityTests(TestContainer &tests);
 void addRegressionTests(TestContainer &tests)
 {
     tests.addTest(std::make_shared<FunctionTest>("Regression_FlatVecOwnership",
@@ -2505,6 +2506,7 @@ void addRegressionTests(TestContainer &tests)
           [=] { mpcKnownSolution(solvers::ssqp::PIQP, horizon, true); }));
 #endif
     addQPRegressionTests(tests);
+    addSensitivityTests(tests);
 }
 }
 }

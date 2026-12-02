@@ -146,6 +146,9 @@ void bind_ssqp(nb::module_ &m)
       .def_ro("iterations",
               &ssqp::ConvergenceData::iterations,
               "Number of SSQP solver iterations.")
+      .def_ro("state",
+              &ssqp::ConvergenceData::state,
+              "State the last solve returned, or Ongoing before any solve.")
       .def_ro(
         "loose_success",
         &ssqp::ConvergenceData::loose_success,

@@ -1035,6 +1035,7 @@ SolverState ssqp::solve(Guess &guess)
                 std::chrono::high_resolution_clock::now() - start_time)
                 .count();
             _convergence_data.iterations = _iter + 1;
+            _convergence_data.state      = ssqp_state;
 
             _convergence_data.trajectory_cost =
               _convergence_data.iteration_data.back().trajectory_cost;
@@ -1177,6 +1178,7 @@ SolverState ssqp::_finish_unconverged(
         std::chrono::high_resolution_clock::now() - start)
         .count();
     _convergence_data.iterations = iterations;
+    _convergence_data.state      = state;
 
     _convergence_data.max_iter_reached     = state == MAX_ITER_REACHED;
     _convergence_data.time_limit_reached   = state == TIME_LIMIT_REACHED;

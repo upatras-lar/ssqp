@@ -31,6 +31,8 @@ class FDGradFullTrajectoryConstraintViolation;
 
 namespace solvers
 {
+class ssqp_sensitivity;
+
 /** Load a previously generated SSQP trajectory from a file
  * Input:
  *  - `filepath`: The path for the trajectory file output by `ssqp::write`
@@ -279,6 +281,8 @@ class ssqp
         double total_duration_us;
         // Total SSQP iterations
         uint iterations;
+        // State the last solve returned, or ONGOING before any solve
+        SolverState state = ONGOING;
         // Whether termination occurred due to loose success
         bool loose_success = false;
         // Whether termination occurred due to constraint success
@@ -471,6 +475,9 @@ class ssqp
                   bool reuse_cached_c = false) const;
 
     friend class tests::FDGradFullTrajectoryConstraintViolation;
+
+    // Reads the solver's state after a solve to differentiate its solution
+    friend class ssqp_sensitivity;
 
     std::deque<std::tuple<double, double, double>> _filter_memory;
 
