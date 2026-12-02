@@ -640,6 +640,7 @@ void ssqp::updateDimensions()
                                          lin_dims.stage_control.end());
 
     _tmp_c.resize(max_c);
+    _tmp_neg_mu.resize(max_c);
     _tmp_below.resize(max_dc);
     _tmp_above.resize(max_dc);
     _tmp_con_dX.resize(max_dc, max_dx);

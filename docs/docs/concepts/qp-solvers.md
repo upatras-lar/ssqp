@@ -44,7 +44,7 @@ current iterate:
 | Symbol | Meaning |
 | --- | --- |
 | $\boldsymbol{q}^x_k$, $\boldsymbol{q}^u_k$ | Cost gradients, $\nabla_x \ell_k$ and $\nabla_u \ell_k$ |
-| $\boldsymbol{Q}^{xx}_k$, $\boldsymbol{Q}^{xu}_k$, $\boldsymbol{Q}^{uu}_k$ | Hessian of the Lagrangian: the cost Hessian blocks plus the `hessprod_*` terms of the dynamics (against $\boldsymbol{\lambda}_k$) and the constraints (against $\boldsymbol{\mu}_k$) |
+| $\boldsymbol{Q}^{xx}_k$, $\boldsymbol{Q}^{xu}_k$, $\boldsymbol{Q}^{uu}_k$ | Hessian of the Lagrangian: the cost Hessian blocks plus the `hessprod_*` terms of the dynamics (against $\boldsymbol{\lambda}_k$), minus those of the constraints (against $\boldsymbol{\mu}_k$) |
 | $\boldsymbol{A}_k$, $\boldsymbol{B}_k$ | Dynamics Jacobians with respect to $\boldsymbol{x}_k$ and $\boldsymbol{u}_k$ |
 | $\boldsymbol{\gamma}_k$ | Dynamics gap, $\boldsymbol{f}_k(\boldsymbol{x}_k, \boldsymbol{u}_k) \ominus \boldsymbol{x}_{k+1}$ |
 | $\boldsymbol{D}_k$, $\boldsymbol{E}_k$ | Constraint Jacobians with respect to $\boldsymbol{x}_k$ and $\boldsymbol{u}_k$ |

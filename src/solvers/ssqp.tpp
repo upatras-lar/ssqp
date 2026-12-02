@@ -120,23 +120,27 @@ void ssqp::_setup_qp()
         if (constraints[k] != nullptr)
         {
             // Add constraint hessprod terms to cost matrices
+            // The Lagrangian holds -mu^T c, so they use the negated multipliers
+            auto neg_mu = _tmp_neg_mu.head(_guess.mu.stage(k).size());
+            neg_mu      = -_guess.mu.stage(k);
+
             constraints[k]->add_hessprod_xx(_guess.x.stage(k),
                                             _guess.u.stage(k),
-                                            _guess.mu.stage(k),
+                                            neg_mu,
                                             _qp.stages[k].Qxx);
 
             logln_at(LogLevel::Debug, "Qxx: added constraints");
 
             constraints[k]->add_hessprod_xu(_guess.x.stage(k),
                                             _guess.u.stage(k),
-                                            _guess.mu.stage(k),
+                                            neg_mu,
                                             _qp.stages[k].Qxu);
 
             logln_at(LogLevel::Debug, "Qxu: added constraints");
 
             constraints[k]->add_hessprod_uu(_guess.x.stage(k),
                                             _guess.u.stage(k),
-                                            _guess.mu.stage(k),
+                                            neg_mu,
                                             _qp.stages[k].Quu);
 
             logln_at(LogLevel::Debug, "Quu: added constraints");
@@ -225,10 +229,15 @@ void ssqp::_setup_qp()
 
     if (constraints[_qp.dims.horizon] != nullptr)
     {
+        // The Lagrangian holds -mu^T c, as for the other stages
+        auto neg_mu =
+          _tmp_neg_mu.head(_guess.mu.stage(_qp.dims.horizon).size());
+        neg_mu = -_guess.mu.stage(_qp.dims.horizon);
+
         constraints[_qp.dims.horizon]->add_hessprod_xx(
           _guess.x.stage(_qp.dims.horizon),
           _emptyVec,
-          _guess.mu.stage(_qp.dims.horizon),
+          neg_mu,
           _qp.Qxx_t);
 
         logln_at(LogLevel::Debug, "Qxx: added constraints");

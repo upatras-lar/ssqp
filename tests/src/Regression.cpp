@@ -577,6 +577,156 @@ void quadraticHessians()
     }
 }
 
+// Curved row c = x^2 + x u + 2 u^2 on a scalar state and control, whose
+// products are the documented mu^T times the Hessian of c
+// On the terminal stage u is empty and c = x^2
+class CurvedRow : public model::stagewise::StageConstraints
+{
+  public:
+    uint output_size() const override
+    {
+        return 1;
+    }
+    void evaluate(ConstVecXRef x, ConstVecXRef u, VecX &out) const override
+    {
+        const double v = u.size() ? u[0] : 0.0;
+        out = VecX::Constant(1, x[0] * x[0] + x[0] * v + 2.0 * v * v);
+    }
+    void gradient(ConstVecXRef x, ConstVecXRef u, MatX &dx,
+                  MatX &du) const override
+    {
+        const double v = u.size() ? u[0] : 0.0;
+        dx             = MatX::Constant(1, 1, 2.0 * x[0] + v);
+        du             = MatX::Constant(1, u.size(), x[0] + 4.0 * v);
+    }
+    void hessprod_xx(ConstVecXRef, ConstVecXRef, ConstVecXRef mu,
+                     MatX &h) const override
+    {
+        h = MatX::Constant(1, 1, 2.0 * mu[0]);
+    }
+    void hessprod_xu(ConstVecXRef, ConstVecXRef u, ConstVecXRef mu,
+                     MatX &h) const override
+    {
+        h = MatX::Constant(1, u.size(), mu[0]);
+    }
+    void hessprod_uu(ConstVecXRef, ConstVecXRef u, ConstVecXRef mu,
+                     MatX &h) const override
+    {
+        h = MatX::Constant(u.size(), u.size(), 4.0 * mu[0]);
+    }
+};
+
+// Exposes the QP setup of an ssqp solver at a chosen guess
+class QPSetupProbe : public solvers::ssqp
+{
+  public:
+    using solvers::ssqp::ssqp;
+
+    const solvers::QPData &setup(const solvers::FlatVec &x,
+                                 const solvers::FlatVec &u,
+                                 const solvers::FlatVec &lambda,
+                                 const solvers::FlatVec &mu)
+    {
+        _guess.x      = x;
+        _guess.u      = u;
+        _guess.lambda = lambda;
+        _guess.mu     = mu;
+        _setup_qp<true, false>();
+        return _qp;
+    }
+};
+
+// The QP Hessian blocks must be the Jacobian of the stationarity rows that
+// _check_termination uses, grad l + A^T lambda - D^T mu (and the same in u),
+// so constraint curvature has to enter with the sign of -mu^T c
+void constraintCurvatureSign()
+{
+    constexpr uint horizon = 2;
+    model::Model::Config config;
+    for (uint k = 0; k <= horizon; ++k)
+        config.dynamics.push_back(std::make_shared<Integrator>());
+    config.stage_cost    = std::make_shared<Quadratic>();
+    config.terminal_cost = std::make_shared<Quadratic>();
+    config.init_states   = { VecX::Constant(1, 0.5) };
+    auto model           = std::make_shared<model::Model>(horizon, 1.0);
+    model->addConstraints<CurvedRow>(1);
+    model->addConstraints<CurvedRow>(horizon);
+    model->finalize(config);
+
+    QPSetupProbe         solver(*model);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    guess.x.vec << 0.5, 0.3, -0.8;
+    guess.u.vec << 0.6, -0.2;
+    guess.lambda.vec << 0.9, -1.3;
+    guess.mu.stage(1).setConstant(0.7);
+    guess.mu.stage(horizon).setConstant(-0.4);
+    const solvers::QPData &qp =
+      solver.setup(guess.x, guess.u, guess.lambda, guess.mu);
+
+    // Stationarity rows of stage k at (x, u), leaving out -lambda_{k-1},
+    // which doesn't depend on them
+    auto stationarity = [&](uint k, const VecX &x, const VecX &u)
+    {
+        VecX gx, gu;
+        model->costs()[k]->gradient(x, u, gx, gu);
+        MatX D, E;
+        model->constraints()[k]->gradient(x, u, D, E);
+        gx -= D.transpose() * guess.mu.stage(k);
+        gu -= E.transpose() * guess.mu.stage(k);
+        if (k < horizon)
+        {
+            MatX A, B;
+            model->dynamics()[k]->gradient(x, u, A, B);
+            gx += A.transpose() * guess.lambda.stage(k);
+            gu += B.transpose() * guess.lambda.stage(k);
+        }
+        VecX g(gx.size() + gu.size());
+        g << gx, gu;
+        return g;
+    };
+
+    constexpr double h = 1e-6;
+    for (uint k : { 1u, horizon })
+    {
+        const VecX x  = guess.x.stage(k);
+        const VecX u  = k < horizon ? VecX(guess.u.stage(k)) : VecX(0);
+        const uint nz = x.size() + u.size();
+        MatX       fd(nz, nz);
+        for (uint j = 0; j < nz; ++j)
+        {
+            VecX xp = x, xm = x, up = u, um = u;
+            if (j < x.size())
+            {
+                xp[j] += h;
+                xm[j] -= h;
+            }
+            else
+            {
+                up[j - x.size()] += h;
+                um[j - x.size()] -= h;
+            }
+            fd.col(j) = (stationarity(k, xp, up) - stationarity(k, xm, um)) /
+                        (2 * h);
+        }
+
+        MatX Q(nz, nz);
+        if (k < horizon)
+        {
+            const auto &s = qp.stages[k];
+            Q << s.Qxx, s.Qxu, s.Qxu.transpose(), s.Quu;
+        }
+        else
+        {
+            Q = qp.Qxx_t;
+        }
+        requireClose(Q,
+                     fd,
+                     "QP Hessian of stage " + std::to_string(k),
+                     1e-7,
+                     1e-7);
+    }
+}
+
 // Tests the initialization behavior of Config::init_controls (empty ->
 // zero, size 1 -> broadcast to every stage, size horizon -> one per stage)
 // against distinct dynamics objects per stage
@@ -2205,6 +2355,9 @@ void addRegressionTests(TestContainer &tests)
                                                  flatVecOwnership));
     tests.addTest(std::make_shared<FunctionTest>("Regression_QuadraticHessians",
                                                  quadraticHessians));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Regression_ConstraintCurvatureSign",
+                                     constraintCurvatureSign));
     tests.addTest(
       std::make_shared<FunctionTest>("Regression_Finalize_InitControlsContract",
                                      finalizeInitControlsContract));

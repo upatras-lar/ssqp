@@ -366,6 +366,11 @@ class ssqp
     // their heads
     mutable VecX _tmp_f, _tmp_c, _tmp_gap, _tmp_below, _tmp_above, _tmp_cost;
 
+    // Scratch for the negated multipliers of a stage's constraints, whose
+    // Hessian products enter the Lagrangian as -mu^T c
+    // Sized for the largest stage and used through its head
+    VecX _tmp_neg_mu;
+
     // Scratch stage gradients for the merit function gradients
     // The constraint ones are sized for the largest stage and used through
     // their top left corners

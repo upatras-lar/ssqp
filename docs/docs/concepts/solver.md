@@ -57,7 +57,8 @@ $$
 
 with $\boldsymbol{A}_k, \boldsymbol{B}_k$ and $\boldsymbol{D}_k, \boldsymbol{E}_k$ the dynamics and constraint Jacobians,
 $\boldsymbol{q}_k$ the cost gradients and $\boldsymbol{Q}_k$ the Hessian of the Lagrangian (the cost Hessian plus the
-`hessprod_*` terms of the dynamics and constraints against $\boldsymbol{\lambda}_k$ and $\boldsymbol{\mu}_k$). The
+`hessprod_*` terms of the dynamics against $\boldsymbol{\lambda}_k$, minus those of the constraints against
+$\boldsymbol{\mu}_k$, since the Lagrangian holds $-\boldsymbol{\mu}_k^\top \boldsymbol{c}_k$). The
 terminal stage has no controls, and its constraints use the Jacobian $\boldsymbol{D}_H$ alone. See
 [QP Solvers](qp-solvers.md#qp-formulation) for the full form the QP solvers receive.
 

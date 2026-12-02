@@ -36,6 +36,7 @@
 /examples/cloud_pendulum/cloud-pendulum-venv/*
 /examples/trajgen/visualizer/viser-venv/*
 /examples/trajgen/visualizer/output/*
+/examples/trajgen/python/g1/g1_handstand.py
 /benchmarks/benchmark-venv/*
 
 # Scripts & examples
