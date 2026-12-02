@@ -657,7 +657,8 @@ void constraintCurvatureSign()
     solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
     guess.x.vec << 0.5, 0.3, -0.8;
     guess.u.vec << 0.6, -0.2;
-    guess.lambda.vec << 0.9, -1.3;
+    // lambda has a block for every state, and the terminal one is unused
+    guess.lambda.vec << 0.9, -1.3, 0.0;
     guess.mu.stage(1).setConstant(0.7);
     guess.mu.stage(horizon).setConstant(-0.4);
     const solvers::QPData &qp =

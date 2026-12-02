@@ -865,6 +865,27 @@ void bind_ssqp(nb::module_ &m)
         HPIPM returns the Riccati gain of its last interior point iteration.
         ADMM returns the gain of its final LQR, which also penalizes inactive
         constraints, so it is stiffer.
+           )doc")
+      .def(
+        "getMultipliers",
+        [](const ssqp &self)
+        {
+            const ssqp::Guess &guess = self.guess();
+
+            return nb::make_tuple(guess.lambda, guess.mu);
+        },
+        R"doc(
+        Get the multipliers of the last solve, as a pair of `FlatVec`.
+
+        The first holds the dynamics multipliers lambda. Stage k is the
+        multiplier of the dynamics from stage k to stage k + 1, in the
+        tangent space of the state, and the terminal stage is unused.
+
+        The second holds the constraint multipliers mu, one entry per
+        constraint row of each stage, including the terminal one. They enter
+        the Lagrangian as -mu^T c, so a positive entry means the row is at
+        its lower bound and a negative one at its upper bound. Rows away from
+        their bounds have multipliers of about zero.
            )doc");
 }
 }

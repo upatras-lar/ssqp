@@ -331,6 +331,10 @@ class ssqp
     // tangent space of the dynamics (see state_right_minus)
     MatX feedbackGain(const uint k) const;
 
+    // The solver's current guess, which after a solve is the one it returned,
+    // including the multipliers
+    const Guess &guess() const;
+
   protected:
     Params                    _params;
     const model::Model       &_model;

@@ -1412,6 +1412,11 @@ MatX ssqp::feedbackGain(const uint k) const
     return _qp_solver->feedbackGain(k);
 }
 
+const ssqp::Guess &ssqp::guess() const
+{
+    return _guess;
+}
+
 void ssqp::setReducedOutput(bool reduced)
 {
     _reduced_output = reduced;

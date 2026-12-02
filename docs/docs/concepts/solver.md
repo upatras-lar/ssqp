@@ -88,7 +88,9 @@ $$
 The result reports a `SolverState` (`Success`, `LooseSuccess`, `ConstraintSuccess`, `PrimalInfeasible`,
 `MaxIterReached`, `Ongoing`, …)
 and detailed [`ssqpConvergenceData`](../reference/ssqpy/solvers/index.md#ssqpy.solvers.ssqpConvergenceData), covering per-iteration
-timing, step size, norms, cost and violation, retrievable via `solver.getConvergenceData()`.
+timing, step size, norms, cost and violation, retrievable via `solver.getConvergenceData()`. The multipliers
+$\boldsymbol{\lambda}$ and $\boldsymbol{\mu}$ of the returned guess are retrievable via `solver.getMultipliers()`.
+A positive $\mu_i$ means row $i$ is at its lower bound, and a negative one at its upper bound.
 
 ## Line search
 
