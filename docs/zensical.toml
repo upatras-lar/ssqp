@@ -102,10 +102,7 @@ nav = [
           { "predefined" = "cpp-reference/ssqp/model/terrain/predefined.md" },
         ] },
       ] },
-      { "param_search" = [
-        "cpp-reference/ssqp/param_search/index.md",
-        { "dynamics_params" = "cpp-reference/ssqp/param_search/dynamics_params.md" },
-      ] },
+      { "param_search" = "cpp-reference/ssqp/param_search/index.md" },
       { "solvers" = "cpp-reference/ssqp/solvers.md" },
       { "step" = "cpp-reference/ssqp/step.md" },
     ] },

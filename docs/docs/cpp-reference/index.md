@@ -26,7 +26,7 @@ predefined header or the [Python reference](../reference/ssqpy/model/costs.md) f
 | [Filter and merit line search](ssqp/step.md) (`ssqp::step`) | `include/sqp_step/filter.hpp`, `include/sqp_step/merit.hpp` | [SSQP Solver](../concepts/solver.md) |
 | [`QPSolver`](ssqp/solvers.md#ssqp.solvers.QPSolver), [`admm_qp`](ssqp/solvers.md#ssqp.solvers.admm_qp), [`hpipm_qp`](ssqp/solvers.md#ssqp.solvers.hpipm_qp), [`piqp_qp`](ssqp/solvers.md#ssqp.solvers.piqp_qp), [`lqr`](ssqp/solvers.md#ssqp.solvers.lqr) (`ssqp::solvers`) | `include/solvers/qp.hpp`, `admm_qp.hpp`, `hpipm_qp.hpp`, `piqp_qp.hpp`, `lqr.hpp` | [QP Solvers](../concepts/qp-solvers.md) |
 | [`ssqp::solvers::MPC`](ssqp/solvers.md#ssqp.solvers.MPC) | `include/solvers/mpc.hpp` | [MPC](../concepts/mpc.md) |
-| [`ssqp::param_search`](ssqp/param_search/index.md): dynamics parameter search (`dynamics_params::Search`, `GradientDescent`, `GaussNewton`) and `HyperParamSearch` | `include/param_search/search.hpp` | [Parameter Search](../concepts/parameter-search.md) |
+| [`ssqp::param_search`](ssqp/param_search/index.md): `HyperParamSearch` | `include/param_search/search.hpp` | [Parameter Search](../concepts/parameter-search.md) |
 | [Core types](ssqp/index.md) (`VecX`, `MatX`, `FlatVec`, log levels, …) | `include/types.hpp` | |
 
 ## Namespaces
@@ -46,8 +46,7 @@ All library code lives under `ssqp::`, mirroring the Python package layout:
   [predefined terrains](ssqp/model/terrain/predefined.md) in their own namespace
 * [`ssqp::solvers`](ssqp/solvers.md): `ssqp`, `MPC`, `QPSolver`, `admm_qp`, `hpipm_qp`, `piqp_qp`, `lqr`
 * [`ssqp::step`](ssqp/step.md): the filter and merit line search implementations
-* [`ssqp::param_search`](ssqp/param_search/index.md): hyperparameter search, with dynamics parameter search in
-  [`dynamics_params`](ssqp/param_search/dynamics_params.md)
+* [`ssqp::param_search`](ssqp/param_search/index.md): hyperparameter search
 
 ## Building against the C++ library
 

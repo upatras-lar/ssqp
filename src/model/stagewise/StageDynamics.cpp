@@ -114,23 +114,6 @@ void StageDynamics::add_hessprod_uu(ConstVecXRef x, ConstVecXRef u,
     hessprod_uu(x, u, lambda, _add_scratch_uu);
     Puu += _add_scratch_uu;
 }
-
-uint StageDynamics::parameter_size() const
-{
-    return 0;
-}
-
-VecX StageDynamics::parameters() const
-{
-    return VecX::Zero(0);
-}
-
-MatX StageDynamics::parameter_gradient(ConstVecXRef x, ConstVecXRef u) const
-{
-    return MatX::Zero(state_diff_size(), 0);
-}
-
-void StageDynamics::update_parameters(const VecX &theta) {}
 }
 }
 }

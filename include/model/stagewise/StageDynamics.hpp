@@ -132,33 +132,6 @@ class StageDynamics : public Function
     virtual void add_hessprod_uu(ConstVecXRef x, ConstVecXRef u,
                                  ConstVecXRef lambda, MatXRef Puu) const;
 
-    // Size of parameter vector $\theta$ (optional method)
-    virtual uint parameter_size() const;
-
-    /** Get parameter vector $\theta$
-     *
-     * Note: Implementing this method is optional; this method allows for online
-     * adaptation of any model parameters, $\theta$
-     */
-    virtual VecX parameters() const;
-
-    /** Get dynamics Jacobian with respect to any model parameters, evaluated at
-     * given $(\boldsymbol{x}, \boldsymbol{u})$: $\nabla_{\theta} \boldsymbol{f}_{\theta, k}(\boldsymbol{x}, \boldsymbol{u})$
-     * Returns:
-     *  gradient with respect to $\theta$, $n_{dx} \times n_{\theta}$
-     * 
-     * Note: Implementing this method is optional; this method allows for online
-     * adaptation of any model parameters, $\theta$
-     */
-    virtual MatX parameter_gradient(ConstVecXRef x, ConstVecXRef u) const;
-
-    /** Update parameter vector $\theta$
-     *
-     * Note: Implementing this method is optional; this method allows for online
-     * adaptation of any model parameters, $\theta$
-     */
-    virtual void update_parameters(const VecX &theta);
-
   protected:
     static uint TOTAL;
 
