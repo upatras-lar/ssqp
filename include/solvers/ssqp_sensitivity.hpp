@@ -74,6 +74,61 @@ class ssqp_sensitivity
         RowIssue issue;
     };
 
+    /** Vector in the space of the KKT system
+     * Holds the unknowns y, the rows of the residual F, the seed g or the
+     * adjoint a, which share one layout. Each block pairs with a group of rows
+     * of F
+     *   x:      stationarity in x_k, as tangent perturbations of x_k
+     *   u:      stationarity in u_k
+     *   lambda: the dynamics from stage k to k + 1
+     *   mu:     constraint row i of stage k, for the active rows
+     *
+     * The stages are those of ssqp::Guess, so that stage k is stage k in every
+     * block. The entries that are not unknowns are zero in an adjoint and
+     * ignored in a seed. These are x at stage 0, lambda at the last stage and
+     * mu at the inactive rows, the merged duplicates and the state-only rows of
+     * stage 0
+     */
+    struct KKTVector
+    {
+        FlatVec x, u, lambda, mu;
+
+        // Initialize a zero vector from the model non-linear and linear
+        // dimensions
+        KKTVector(const model::Dimensions &dims,
+                  const model::Dimensions &lin_dims);
+    };
+
+    // Blocks of the KKT matrix for a non-terminal stage
+    struct KKTStage
+    {
+        // Hessian of the Lagrangian, at the returned guess and multipliers
+        MatX Qxx, Qxu, Quu;
+        // Dynamics Jacobians, without the configuration difference map of
+        // XML models
+        MatX A, B;
+        // Jacobians of the active rows, in the order of activeRows(k)
+        MatX D, E;
+    };
+
+    /** KKT matrix of the solution
+     * Holds the blocks of K = dF/dy, stage by stage in the layout of
+     * KKTVector. The constraint blocks follow the solver's sign convention,
+     * so K holds -D^T in the stationarity rows and D in the active rows, and
+     * is not symmetric. The x_{k+1} columns of the dynamics rows are -I and
+     * are not stored
+     *
+     * x_0 is not an unknown, so the x blocks of stage 0 are not part of K.
+     * They are kept for the derivative with respect to x_0
+     */
+    struct KKTMatrix
+    {
+        std::vector<KKTStage> stages;
+
+        // Terminal stage
+        MatX Qxx_t, Dt;
+    };
+
     ssqp_sensitivity(const ssqp   &solver,
                      const Params &params = Params::Default());
 
@@ -98,6 +153,9 @@ class ssqp_sensitivity
     // Rows that break the KKT conditions in the last update
     const std::vector<FlaggedRow> &flaggedRows() const;
 
+    // KKT matrix built by the last update
+    const KKTMatrix &kkt() const;
+
   protected:
     const ssqp &_solver;
     Params      _params;
@@ -110,8 +168,23 @@ class ssqp_sensitivity
     // Room from a stage's constraints to their lower and upper bounds
     VecX _lower_room, _upper_room;
 
+    KKTMatrix _kkt;
+
+    // Negated multipliers of a stage's active rows, zero on the other rows
+    VecX _neg_mu;
+
     void _find_active_set();
     void _merge_box_duplicates(const uint k);
+
+    // Evaluate the Hessian blocks of K at the returned guess
+    void _evaluate_hessians();
+    // Copy the Jacobian blocks of K from the solver's QP
+    void _gather_jacobians();
+    // Fill _neg_mu for stage k
+    void _set_neg_mu(const uint k);
+    // Copy the rows of a stage k constraint Jacobian that belong to its active
+    // rows into out
+    void _copy_active_rows(const MatX &all, const uint k, MatX &out) const;
 };
 }
 }

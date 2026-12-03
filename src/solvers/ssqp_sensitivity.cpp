@@ -8,6 +8,15 @@ namespace ssqp
 {
 namespace solvers
 {
+ssqp_sensitivity::KKTVector::KKTVector(const model::Dimensions &dims,
+                                       const model::Dimensions &lin_dims)
+  : x(lin_dims.state, lin_dims.stage_state)
+  , u(dims.control, dims.stage_control)
+  , lambda(lin_dims.state, lin_dims.stage_state)
+  , mu(lin_dims.constraint, lin_dims.stage_constraint)
+{
+}
+
 ssqp_sensitivity::ssqp_sensitivity(const ssqp &solver, const Params &params)
   : _solver(solver)
   , _params(params)
@@ -33,6 +42,8 @@ SolverState ssqp_sensitivity::update()
 
     _state = state;
     _find_active_set();
+    _evaluate_hessians();
+    _gather_jacobians();
 
     return _state;
 }
@@ -52,6 +63,11 @@ const std::vector<ssqp_sensitivity::FlaggedRow> &ssqp_sensitivity::flaggedRows()
   const
 {
     return _flagged_rows;
+}
+
+const ssqp_sensitivity::KKTMatrix &ssqp_sensitivity::kkt() const
+{
+    return _kkt;
 }
 
 void ssqp_sensitivity::_find_active_set()
@@ -182,6 +198,100 @@ void ssqp_sensitivity::_merge_box_duplicates(const uint k)
                 ++b;
             }
         }
+    }
+}
+
+void ssqp_sensitivity::_set_neg_mu(const uint k)
+{
+    // Merged multipliers sit on the first of their duplicate rows
+    _neg_mu.setZero(_solver._guess.mu.stage(k).size());
+    for (const ActiveRow &active : _active_rows[k])
+    {
+        _neg_mu[active.row] = -active.mu;
+    }
+}
+
+void ssqp_sensitivity::_evaluate_hessians()
+{
+    const model::Model                &model       = _solver._model;
+    const uint                         horizon     = model.horizon();
+    const model::CostsContainer       &costs       = model.costs();
+    const model::DynamicsContainer    &dynamics    = model.dynamics();
+    const model::ConstraintsContainer &constraints = model.constraints();
+    const ssqp::Guess                 &guess       = _solver._guess;
+
+    _kkt.stages.resize(horizon);
+
+    for (uint k = 0; k < horizon; ++k)
+    {
+        model::Model::StageScope stage_scope(model, k);
+
+        const auto x      = guess.x.stage(k);
+        const auto u      = guess.u.stage(k);
+        const auto lambda = guess.lambda.stage(k);
+        KKTStage  &stage  = _kkt.stages[k];
+
+        // The costs set each block, and the dynamics and constraints add to it
+        costs[k]->hessian_xx(x, u, stage.Qxx);
+        dynamics[k]->add_hessprod_xx(x, u, lambda, stage.Qxx);
+        costs[k]->hessian_xu(x, u, stage.Qxu);
+        dynamics[k]->add_hessprod_xu(x, u, lambda, stage.Qxu);
+        costs[k]->hessian_uu(x, u, stage.Quu);
+        dynamics[k]->add_hessprod_uu(x, u, lambda, stage.Quu);
+
+        // The Lagrangian holds -mu^T c, and only the active rows have
+        // multipliers
+        if (!_active_rows[k].empty())
+        {
+            _set_neg_mu(k);
+            constraints[k]->add_hessprod_xx(x, u, _neg_mu, stage.Qxx);
+            constraints[k]->add_hessprod_xu(x, u, _neg_mu, stage.Qxu);
+            constraints[k]->add_hessprod_uu(x, u, _neg_mu, stage.Quu);
+        }
+    }
+
+    model::Model::StageScope stage_scope(model, horizon);
+
+    const auto x = guess.x.stage(horizon);
+    const VecX empty;
+
+    costs[horizon]->hessian_xx(x, empty, _kkt.Qxx_t);
+
+    if (!_active_rows[horizon].empty())
+    {
+        _set_neg_mu(horizon);
+        constraints[horizon]->add_hessprod_xx(x, empty, _neg_mu, _kkt.Qxx_t);
+    }
+}
+
+void ssqp_sensitivity::_gather_jacobians()
+{
+    const QPData &qp      = _solver._qp;
+    const uint    horizon = qp.dims.horizon;
+
+    for (uint k = 0; k < horizon; ++k)
+    {
+        const QPStage &qp_stage = qp.stages[k];
+        KKTStage      &stage    = _kkt.stages[k];
+
+        stage.A = qp_stage.A;
+        stage.B = qp_stage.B;
+        _copy_active_rows(qp_stage.D, k, stage.D);
+        _copy_active_rows(qp_stage.E, k, stage.E);
+    }
+
+    _copy_active_rows(qp.Dt, horizon, _kkt.Dt);
+}
+
+void ssqp_sensitivity::_copy_active_rows(const MatX &all, const uint k,
+                                         MatX &out) const
+{
+    const std::vector<ActiveRow> &active = _active_rows[k];
+
+    out.resize(active.size(), all.cols());
+    for (uint j = 0; j < active.size(); ++j)
+    {
+        out.row(j) = all.row(active[j].row);
     }
 }
 }
