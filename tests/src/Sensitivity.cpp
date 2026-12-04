@@ -144,9 +144,9 @@ class MixedBound : public ControlBound
 };
 
 // Integrator with the tracking cost on every stage, twice on stage 2, and the
-// mixed bound on every non-terminal stage
+// mixed bound on every non-terminal stage, twice on stage 0 if doubled
 std::shared_ptr<model::Model> trackingIntegrator(
-  std::shared_ptr<TrackingCost> &tracking)
+  std::shared_ptr<TrackingCost> &tracking, const bool doubled = false)
 {
     tracking = std::make_shared<TrackingCost>();
 
@@ -162,6 +162,7 @@ std::shared_ptr<model::Model> trackingIntegrator(
     model->addCost(2, tracking);
     model->addCost(kHorizon, tracking);
     for (uint k = 0; k < kHorizon; ++k) model->addConstraints<MixedBound>(k);
+    if (doubled) model->addConstraints<MixedBound>(0);
     model->finalize(config);
     return model;
 }
@@ -682,6 +683,88 @@ void initialStateGradientInTangentSpace()
                  1e-4);
 }
 
+// Gradients through the adjoint match central differences of re-solves, for a
+// loss linear in the states and controls and with stage 0 at its bound
+void adjointMatchesResolves()
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model  = trackingIntegrator(tracking);
+    const auto                    params = accurateParams(solvers::ssqp::ADMM);
+
+    solvers::ssqp        solver(*model, params);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    sensitivity.update();
+    require(!sensitivity.activeRows(0).empty(), "Stage 0 active row");
+
+    ssqp_sensitivity::KKTVector seed(model->dims(), model->linear_dims());
+    for (uint k = 0; k < kHorizon; ++k)
+    {
+        seed.x.stage(k + 1).setRandom();
+        seed.u.stage(k).setRandom();
+    }
+
+    ssqp_sensitivity::KKTVector adjoint(model->dims(), model->linear_dims());
+    sensitivity.adjoint(seed, adjoint);
+
+    VecX x0_gradient, cost_gradient;
+    sensitivity.initialStateGradient(adjoint, x0_gradient);
+    sensitivity.costGradient(adjoint, *tracking, cost_gradient);
+
+    // The loss at a new solve from the model's current initial state and cost
+    const auto loss = [&]()
+    {
+        solvers::ssqp        resolver(*model, params);
+        solvers::ssqp::Guess resolved(model->dims(), model->linear_dims());
+        require(resolver.solve(resolved) == SUCCESS, "Re-solve state");
+        return seed.x.vec.dot(resolved.x.vec) + seed.u.vec.dot(resolved.u.vec);
+    };
+
+    constexpr double h        = 1e-4;
+    const auto      &dynamics = model->dynamics()[0];
+    dynamics->set_init_state(VecX::Constant(1, kInitial + h));
+    const double x0_plus = loss();
+    dynamics->set_init_state(VecX::Constant(1, kInitial - h));
+    const double x0_minus = loss();
+    dynamics->set_init_state(VecX::Constant(1, kInitial));
+    requireClose(x0_gradient,
+                 VecX::Constant(1, (x0_plus - x0_minus) / (2.0 * h)),
+                 "Initial state gradient",
+                 1e-5,
+                 1e-5);
+
+    VecX theta;
+    tracking->parameters(theta);
+    VecX expected(theta.size());
+    for (uint i = 0; i < theta.size(); ++i)
+    {
+        const VecX step = h * VecX::Unit(theta.size(), i);
+        tracking->update_parameters(theta + step);
+        const double plus = loss();
+        tracking->update_parameters(theta - step);
+        const double minus = loss();
+        expected[i]        = (plus - minus) / (2.0 * h);
+    }
+    tracking->update_parameters(theta);
+    requireClose(cost_gradient, expected, "Cost gradient", 1e-5, 1e-5);
+}
+
+// Two identical active rows make K singular, which update reports
+void duplicateRowsMakeKSingular()
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model = trackingIntegrator(tracking, true);
+
+    solvers::ssqp        solver(*model, accurateParams(solvers::ssqp::ADMM));
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    requireThrows([&] { sensitivity.update(); }, "Update with duplicate rows");
+}
+
 // A cost's analytic parameter gradient matches the central differences of
 // StageCost along a random direction, and those restore the parameters
 // A nonnegative leading compares only that many leading entries
@@ -1187,6 +1270,12 @@ void addSensitivityTests(TestContainer &tests)
     tests.addTest(
       std::make_shared<FunctionTest>("Sensitivity_InitialStateGradientTangent",
                                      initialStateGradientInTangentSpace));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_AdjointMatchesResolves",
+                                     adjointMatchesResolves));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_DuplicateRowsMakeKSingular",
+                                     duplicateRowsMakeKSingular));
     tests.addTest(std::make_shared<FunctionTest>(
       "Sensitivity_CostParameters_SquaredControlCost",
       controlCostParameters));

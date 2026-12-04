@@ -1541,6 +1541,17 @@ void Model::dDifference(ConstVecXRef q0, ConstVecXRef q1, MatX &J,
     J.diagonal().setConstant(arg_pos == 0 ? 1.0 : -1.0);
 }
 
+void Model::integrateCoeffWiseJacobian(ConstVecXRef q, MatX &J) const
+{
+    if (_xml)
+    {
+        pinocchio_wrapper::integrateCoeffWiseJacobian(_impl, q, J);
+        return;
+    }
+
+    J.setIdentity();
+}
+
 MatX Model::getMatrixActuatedPart(const MatX &M) const
 {
     MatX M_act(_dims.nu, _dims.nu);

@@ -275,6 +275,11 @@ void dIntegrate(const std::shared_ptr<ModelImpl> &impl, ConstVecXRef q,
 void dDifference(const std::shared_ptr<ModelImpl> &impl, ConstVecXRef q0,
                  ConstVecXRef q1, MatX &J, const uint arg_pos);
 
+// Jacobian of the coefficients of integrate(q, v) with respect to v at v = 0
+// `J` must already be sized (nq x nv)
+void integrateCoeffWiseJacobian(const std::shared_ptr<ModelImpl> &impl,
+                                ConstVecXRef q, MatX &J);
+
 // FK including updateFramePlacement
 std::pair<Vec3, Mat3> forwardKinematics(const std::shared_ptr<ModelImpl> &impl,
                                         ConstVecXRef                      q,

@@ -600,6 +600,14 @@ class Model
     void dDifference(ConstVecXRef q0, ConstVecXRef q1, MatX &J,
                      const uint arg_pos) const;
 
+    /** Jacobian of the coefficients of integrate(q, v) with respect to v at
+     * v = 0, so that integrate(q, dv) is about q + J dv
+     * It turns the gradient g of a function of the coefficients of q into the
+     * gradient J^T g with respect to the tangent perturbation of q
+     * `J` must already be sized (nq x nv)
+     */
+    void integrateCoeffWiseJacobian(ConstVecXRef q, MatX &J) const;
+
     // Return the actuated part (nu x nu) of a matrix (nv x nv)
     MatX getMatrixActuatedPart(const MatX &M) const;
 

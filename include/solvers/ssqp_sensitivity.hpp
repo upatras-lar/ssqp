@@ -3,6 +3,9 @@
 
 #include <vector>
 
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
+
 #include "types.hpp"
 #include "solvers/ssqp.hpp"
 
@@ -92,6 +95,16 @@ class ssqp_sensitivity
      * ignored in a seed. These are x at stage 0, lambda at the last stage and
      * mu at the inactive rows, the merged duplicates and the state-only rows of
      * stage 0
+     *
+     * A seed holds the gradient of the loss with respect to each unknown. The
+     * x blocks are with respect to the tangent perturbation of x_k, so a loss
+     * on the coefficients of the configuration q, with gradient g, gives J^T g
+     * for the configuration part, with J from Model::integrateCoeffWiseJacobian.
+     * The lambda and mu blocks are with respect to the multipliers in the
+     * solver's signs, where a positive mu holds a row at its lower bound, and
+     * a merged row's entry is with respect to its merged multiplier. The loss's
+     * gradient with respect to x_0 is not part of the seed and adds to the
+     * result of initialStateGradient instead
      */
     struct KKTVector
     {
@@ -140,12 +153,12 @@ class ssqp_sensitivity
                      const Params &params = Params::Default());
 
     /** Read the solver's last solve
-     * Finds its active set and returns the state the solve returned, which
-     * tells how close its guess is to a KKT point.
+     * Finds its active set, builds K and factors it, and returns the state the
+     * solve returned, which tells how close its guess is to a KKT point.
      *
-     * Throws if there was no solve, or if its returned guess was never
-     * checked, which happens when it reaches max_iter with
-     * skip_last_termination_check set
+     * Throws if there was no solve, if its returned guess was never checked,
+     * which happens when it reaches max_iter with skip_last_termination_check
+     * set, or if K is singular
      */
     SolverState update();
 
@@ -162,6 +175,13 @@ class ssqp_sensitivity
 
     // KKT matrix built by the last update
     const KKTMatrix &kkt() const;
+
+    /** Adjoint a of the loss with seed g, the solution of K^T a = g, written
+     * to out
+     * out must have the model's dimensions, and is zero on the entries that
+     * are not unknowns
+     */
+    void adjoint(const KKTVector &seed, KKTVector &out) const;
 
     /** Gradient of the loss with respect to the initial state x_0, given the
      * adjoint a of the loss, written to out
@@ -199,6 +219,19 @@ class ssqp_sensitivity
     // A cost's parameter gradient along the adjoint on one stage
     VecX _stage_parameter_gradient;
 
+    // Where each stage's blocks start in the compact vectors of the KKT
+    // system, which hold the unknowns only, stage by stage in the order x, u,
+    // mu, lambda
+    std::vector<uint> _x_offset, _u_offset, _mu_offset, _lambda_offset;
+
+    // K^T, built from its entries, and its factorization
+    std::vector<Eigen::Triplet<double>>          _kkt_entries;
+    Eigen::SparseMatrix<double>                  _kkt_transpose;
+    Eigen::SparseLU<Eigen::SparseMatrix<double>> _kkt_lu;
+
+    // Compact seed and adjoint
+    mutable VecX _compact_seed, _compact_adjoint;
+
     void _find_active_set();
     void _merge_box_duplicates(const uint k);
 
@@ -211,6 +244,12 @@ class ssqp_sensitivity
     // Copy the rows of a stage k constraint Jacobian that belong to its active
     // rows into the first rows of out
     void _copy_active_rows(const MatX &all, const uint k, MatX &out) const;
+    // Assemble K^T in the compact layout and factor it
+    void _factor_kkt();
+    // Add a block of K whose rows start at row and columns at col
+    template<typename Derived>
+    void _add_kkt_block(const uint row, const uint col,
+                        const Eigen::MatrixBase<Derived> &block);
 };
 }
 }

@@ -841,6 +841,55 @@ void dDifferenceMatchesFiniteDifferenceOfDifference()
           VecX::Constant(xml_model.nq(), -0.2));
 }
 
+// Verify integrateCoeffWiseJacobian against central differences of integrate()
+// at v = 0 for a model without an XML description, a fixed base and a floating
+// base, the latter with both signs of the quaternion
+void integrateCoeffWiseJacobianMatchesFiniteDifferenceOfIntegrate()
+{
+    auto check = [](const model::Model &model,
+                    ConstVecXRef q,
+                    const uint nv,
+                    const std::string &name)
+    {
+        const uint   nq = static_cast<uint>(q.size());
+        const double h  = 1e-5;
+        MatX         J(nq, nv);
+        model.integrateCoeffWiseJacobian(q, J);
+
+        VecX step(nv), plus(nq), minus(nq);
+        for (uint j = 0; j < nv; ++j)
+        {
+            step.setZero();
+            step[j] = h;
+            model.integrate(q, step, plus);
+            model.integrate(q, -step, minus);
+            requireClose(J.col(j),
+                         (plus - minus) / (2 * h),
+                         name + " d(integrate)/dv, column " + std::to_string(j),
+                         1e-8,
+                         1e-8);
+        }
+    };
+
+    model::Model custom_model(1, 0.01);
+    check(custom_model, (VecX(3) << 1.0, -2.0, 0.5).finished(), 3, "Custom");
+
+    model::Model::Structure arm_structure;
+    arm_structure.from_preset = model::presets::Preset::Panda;
+    model::Model arm(1, 0.01, arm_structure);
+    check(arm, VecX::Random(arm.nq()), arm.nv(), "Panda");
+
+    model::Model::Structure go2_structure;
+    go2_structure.from_preset = model::presets::Preset::Go2;
+    model::Model go2(1, 0.01, go2_structure);
+    VecX         q = VecX::Random(go2.nq());
+    q.segment(3, 4).normalize();
+    q[6] = std::abs(q[6]);
+    check(go2, q, go2.nv(), "Go2, w > 0");
+    q.segment(3, 4) *= -1.0;
+    check(go2, q, go2.nv(), "Go2, w < 0");
+}
+
 // Evaluate a torque constraint at, just inside, and just outside +-tau_bound
 void innateTorqueBoundsAreEnforced()
 {
@@ -2366,6 +2415,9 @@ void addRegressionTests(TestContainer &tests)
     tests.addTest(std::make_shared<FunctionTest>(
       "Regression_DDifference_MatchesFiniteDifference",
       dDifferenceMatchesFiniteDifferenceOfDifference));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Regression_IntegrateCoeffWiseJacobian_MatchesFiniteDifference",
+      integrateCoeffWiseJacobianMatchesFiniteDifferenceOfIntegrate));
     tests.addTest(std::make_shared<FunctionTest>(
       "Regression_InnateTorqueBounds_AreEnforced",
       innateTorqueBoundsAreEnforced));

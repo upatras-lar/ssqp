@@ -44,6 +44,7 @@ SolverState ssqp_sensitivity::update()
     _find_active_set();
     _evaluate_hessians();
     _gather_jacobians();
+    _factor_kkt();
 
     return _state;
 }
@@ -68,6 +69,78 @@ const std::vector<ssqp_sensitivity::FlaggedRow> &ssqp_sensitivity::flaggedRows()
 const ssqp_sensitivity::KKTMatrix &ssqp_sensitivity::kkt() const
 {
     return _kkt;
+}
+
+void ssqp_sensitivity::adjoint(const KKTVector &seed, KKTVector &out) const
+{
+    const uint horizon = _kkt.stages.size();
+
+    // Gather the seed's entries for the unknowns
+    for (uint k = 0; k < horizon; ++k)
+    {
+        if (k > 0)
+        {
+            _compact_seed.segment(_x_offset[k], seed.x.stage(k).size()) =
+              seed.x.stage(k);
+        }
+        _compact_seed.segment(_u_offset[k], seed.u.stage(k).size()) =
+          seed.u.stage(k);
+        _compact_seed.segment(_lambda_offset[k], seed.lambda.stage(k).size()) =
+          seed.lambda.stage(k);
+
+        const std::vector<ActiveRow> &active = _active_rows[k];
+        for (uint j = 0; j < active.size(); ++j)
+        {
+            _compact_seed[_mu_offset[k] + j] = seed.mu.stage(k)[active[j].row];
+        }
+    }
+
+    _compact_seed.segment(_x_offset[horizon], seed.x.stage(horizon).size()) =
+      seed.x.stage(horizon);
+
+    const std::vector<ActiveRow> &terminal_active = _active_rows[horizon];
+    for (uint j = 0; j < terminal_active.size(); ++j)
+    {
+        _compact_seed[_mu_offset[horizon] + j] =
+          seed.mu.stage(horizon)[terminal_active[j].row];
+    }
+
+    _compact_adjoint = _kkt_lu.solve(_compact_seed);
+
+    // Scatter the solution, leaving zero on the entries that are not unknowns
+    out.x.vec.setZero();
+    out.lambda.vec.setZero();
+    out.mu.vec.setZero();
+
+    for (uint k = 0; k < horizon; ++k)
+    {
+        if (k > 0)
+        {
+            out.x.stage(k) =
+              _compact_adjoint.segment(_x_offset[k], out.x.stage(k).size());
+        }
+        out.u.stage(k) =
+          _compact_adjoint.segment(_u_offset[k], out.u.stage(k).size());
+        out.lambda.stage(k) =
+          _compact_adjoint.segment(_lambda_offset[k],
+                                   out.lambda.stage(k).size());
+
+        const std::vector<ActiveRow> &active = _active_rows[k];
+        for (uint j = 0; j < active.size(); ++j)
+        {
+            out.mu.stage(k)[active[j].row] =
+              _compact_adjoint[_mu_offset[k] + j];
+        }
+    }
+
+    out.x.stage(horizon) =
+      _compact_adjoint.segment(_x_offset[horizon], out.x.stage(horizon).size());
+
+    for (uint j = 0; j < terminal_active.size(); ++j)
+    {
+        out.mu.stage(horizon)[terminal_active[j].row] =
+          _compact_adjoint[_mu_offset[horizon] + j];
+    }
 }
 
 void ssqp_sensitivity::initialStateGradient(const KKTVector &adjoint,
@@ -381,6 +454,113 @@ void ssqp_sensitivity::_copy_active_rows(const MatX &all, const uint k,
     {
         out.row(j) = all.row(active[j].row);
     }
+}
+
+template<typename Derived>
+void ssqp_sensitivity::_add_kkt_block(const uint row, const uint col,
+                                      const Eigen::MatrixBase<Derived> &block)
+{
+    // Stored transposed, since the adjoint solves K^T a = g
+    for (Eigen::Index j = 0; j < block.cols(); ++j)
+    {
+        for (Eigen::Index i = 0; i < block.rows(); ++i)
+        {
+            if (block(i, j) != 0.0)
+            {
+                _kkt_entries.emplace_back(col + j, row + i, block(i, j));
+            }
+        }
+    }
+}
+
+void ssqp_sensitivity::_factor_kkt()
+{
+    const uint horizon = _kkt.stages.size();
+
+    _x_offset.resize(horizon + 1);
+    _u_offset.resize(horizon);
+    _mu_offset.resize(horizon + 1);
+    _lambda_offset.resize(horizon);
+
+    // x_0 is not an unknown
+    uint size = 0;
+    for (uint k = 0; k < horizon; ++k)
+    {
+        const KKTStage &stage = _kkt.stages[k];
+
+        _x_offset[k] = size;
+        if (k > 0)
+        {
+            size += stage.Qxx.rows();
+        }
+        _u_offset[k]       = size;
+        size              += stage.Quu.rows();
+        _mu_offset[k]      = size;
+        size              += _active_rows[k].size();
+        _lambda_offset[k]  = size;
+        size              += stage.A.rows();
+    }
+
+    _x_offset[horizon]   = size;
+    size                += _kkt.Qxx_t.rows();
+    _mu_offset[horizon]  = size;
+    size                += _active_rows[horizon].size();
+
+    // Each Jacobian block enters its own rows and, transposed, the
+    // stationarity rows, with -D^T and -E^T for the active rows
+    _kkt_entries.clear();
+    for (uint k = 0; k < horizon; ++k)
+    {
+        const KKTStage &stage  = _kkt.stages[k];
+        const uint      active = _active_rows[k].size();
+        const uint      nx     = stage.A.rows();
+        const uint      x      = _x_offset[k];
+        const uint      u      = _u_offset[k];
+        const uint      mu     = _mu_offset[k];
+        const uint      lambda = _lambda_offset[k];
+        const uint      x_next = _x_offset[k + 1];
+
+        _add_kkt_block(u, u, stage.Quu);
+        _add_kkt_block(lambda, u, stage.B);
+        _add_kkt_block(u, lambda, stage.B.transpose());
+        _add_kkt_block(mu, u, stage.E.topRows(active));
+        _add_kkt_block(u, mu, -stage.E.topRows(active).transpose());
+        _add_kkt_block(lambda, x_next, -MatX::Identity(nx, nx));
+        _add_kkt_block(x_next, lambda, -MatX::Identity(nx, nx));
+
+        if (k > 0)
+        {
+            _add_kkt_block(x, x, stage.Qxx);
+            _add_kkt_block(x, u, stage.Qxu);
+            _add_kkt_block(u, x, stage.Qxu.transpose());
+            _add_kkt_block(lambda, x, stage.A);
+            _add_kkt_block(x, lambda, stage.A.transpose());
+            _add_kkt_block(mu, x, stage.D.topRows(active));
+            _add_kkt_block(x, mu, -stage.D.topRows(active).transpose());
+        }
+    }
+
+    const uint terminal_active = _active_rows[horizon].size();
+    const uint x_terminal      = _x_offset[horizon];
+    const uint mu_terminal     = _mu_offset[horizon];
+
+    _add_kkt_block(x_terminal, x_terminal, _kkt.Qxx_t);
+    _add_kkt_block(mu_terminal, x_terminal, _kkt.Dt.topRows(terminal_active));
+    _add_kkt_block(x_terminal,
+                   mu_terminal,
+                   -_kkt.Dt.topRows(terminal_active).transpose());
+
+    _kkt_transpose.resize(size, size);
+    _kkt_transpose.setFromTriplets(_kkt_entries.begin(), _kkt_entries.end());
+    _kkt_lu.compute(_kkt_transpose);
+
+    if (_kkt_lu.info() != Eigen::Success)
+    {
+        throw std::runtime_error("ssqp_sensitivity: K is singular");
+    }
+
+    _compact_seed.resize(size);
+    _compact_adjoint.resize(size);
 }
 }
 }

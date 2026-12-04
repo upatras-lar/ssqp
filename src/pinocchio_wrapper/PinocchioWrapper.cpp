@@ -937,6 +937,14 @@ void dDifference(const std::shared_ptr<ModelImpl> &impl, ConstVecXRef q0,
                            static_cast<pinocchio::ArgumentPosition>(arg_pos));
 }
 
+void integrateCoeffWiseJacobian(const std::shared_ptr<ModelImpl> &impl,
+                                ConstVecXRef q, MatX &J)
+{
+    // Pinocchio only writes the block of each joint
+    J.setZero();
+    pinocchio::integrateCoeffWiseJacobian(impl->model, q, J);
+}
+
 std::pair<Vec3, Mat3> forwardKinematics(const std::shared_ptr<ModelImpl> &impl,
                                         ConstVecXRef                      q,
                                         const std::string                &frame)
