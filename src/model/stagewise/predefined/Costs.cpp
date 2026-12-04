@@ -552,7 +552,7 @@ SquaredConfigurationErrorCost::SquaredConfigurationErrorCost(
     if (_free_flyer)
     {
         _full_desired_configuration.head<7>().setZero();
-        _full_desired_configuration[3]            = 1.0;
+        _full_desired_configuration[6]            = 1.0;
         _full_desired_configuration.tail(_nq - 7) = _desired_configuration;
     }
     else
@@ -588,7 +588,7 @@ SquaredConfigurationErrorCost::SquaredConfigurationErrorCost(
     {
         _full_desired_configuration.head<7>().setZero();
         _full_desired_configuration.tail(_nq - 7) = _desired_configuration;
-        _full_desired_configuration[3]            = 1.0;
+        _full_desired_configuration[6]            = 1.0;
     }
     else
     {
@@ -604,7 +604,7 @@ void SquaredConfigurationErrorCost::set_desired_configuration(
     if (_free_flyer)
     {
         _full_desired_configuration.head<7>().setZero();
-        _full_desired_configuration[3]            = 1.0;
+        _full_desired_configuration[6]            = 1.0;
         _full_desired_configuration.tail(_nq - 7) = _desired_configuration;
     }
     else
@@ -890,12 +890,14 @@ void FloatingBaseSquaredRotationErrorCost::add_gradient(ConstVecXRef x,
     Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
     Mat3               R = q.toRotationMatrix();
 
-    Mat3 d            = R.transpose() * _desired_rotation;
-    Vec3 phi          = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv      = pinocchio_wrapper::JlogSO3(d);
-    dx.segment<3>(3) += (_weight.array().square() *
-                         ((-j_r_inv * d.transpose()).transpose() * phi).array())
-                          .matrix();
+    Mat3 d       = R.transpose() * _desired_rotation;
+    Vec3 phi     = pinocchio_wrapper::logSO3(d);
+    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+
+    // J^T (w^2 phi), with J the error's Jacobian over the base's rotation
+    const Mat3 J = -j_r_inv * d.transpose();
+    dx.segment<3>(3) +=
+      J.transpose() * (_weight.array().square() * phi.array()).matrix();
 }
 
 // Hessians use GN approximation
@@ -1619,14 +1621,16 @@ void FrameSquaredRotationErrorCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
       _model->forwardKinematics(x.head(_nq), _frame_id);
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
-    Mat3 d        = R.transpose() * _desired_rotation;
-    Vec3 phi      = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv  = pinocchio_wrapper::JlogSO3(d);
-    MatX jac      = _jac_scratch.bottomRows(3);
-    dx.head(_nv) += (-j_r_inv * _weight.array().square().matrix().asDiagonal() *
-                     d.transpose() * jac)
-                      .transpose() *
-                    phi;
+    Mat3 d       = R.transpose() * _desired_rotation;
+    Vec3 phi     = pinocchio_wrapper::logSO3(d);
+    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+
+    // J^T (w^2 phi), with J = -Jr^-1 d^T J_w the error's Jacobian and J_w the
+    // frame's angular Jacobian
+    const Vec3 rotated =
+      -d *
+      (j_r_inv.transpose() * (_weight.array().square() * phi.array()).matrix());
+    dx.head(_nv).noalias() += _jac_scratch.bottomRows(3).transpose() * rotated;
 }
 
 void FrameSquaredRotationErrorCost::add_hessian_xx(ConstVecXRef x,

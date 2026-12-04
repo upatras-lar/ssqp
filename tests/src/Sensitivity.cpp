@@ -2,6 +2,7 @@
 #include "LinearProblem.hpp"
 #include "Test.hpp"
 #include "model/stagewise/predefined/Costs.hpp"
+#include "model/terrain/predefined/SlopeTerrain.hpp"
 #include "solvers/ssqp_sensitivity.hpp"
 
 namespace ssqp
@@ -10,6 +11,7 @@ namespace tests
 {
 namespace
 {
+using model::stagewise::predefined::ReferenceFrame;
 using solvers::MAX_ITER_REACHED;
 using solvers::ssqp_sensitivity;
 using solvers::SUCCESS;
@@ -64,6 +66,124 @@ class QPProbe : public solvers::ssqp
         return _qp;
     }
 };
+
+// Cost 1/2 w (x - r)^2 + 1/2 (x + u)^2 on the scalar integrator, whose
+// parameters (w, r) have no analytic gradient
+class TrackingCost : public model::stagewise::StageCost
+{
+  public:
+    double w = 2.0, r = 0.3;
+
+    void evaluate(ConstVecXRef x, ConstVecXRef u, VecX &out) const override
+    {
+        const double sum = x[0] + u.sum();
+        out =
+          VecX::Constant(1, 0.5 * w * std::pow(x[0] - r, 2) + 0.5 * sum * sum);
+    }
+    void gradient(ConstVecXRef x, ConstVecXRef u, VecX &dx,
+                  VecX &du) const override
+    {
+        const double sum = x[0] + u.sum();
+        dx               = VecX::Constant(1, w * (x[0] - r) + sum);
+        du               = VecX::Constant(u.size(), sum);
+    }
+    void hessian_xx(ConstVecXRef, ConstVecXRef, MatX &h) const override
+    {
+        h = MatX::Constant(1, 1, w + 1.0);
+    }
+    void hessian_xu(ConstVecXRef, ConstVecXRef u, MatX &h) const override
+    {
+        h = MatX::Ones(1, u.size());
+    }
+    void hessian_uu(ConstVecXRef, ConstVecXRef u, MatX &h) const override
+    {
+        h = MatX::Ones(u.size(), u.size());
+    }
+
+    uint parameter_size() const override
+    {
+        return 2;
+    }
+    void parameters(VecX &out) const override
+    {
+        out.resize(2);
+        out << w, r;
+    }
+    void update_parameters(ConstVecXRef theta) override
+    {
+        w = theta[0];
+        r = theta[1];
+    }
+};
+
+// Bound x + u >= kMixedLimit, which holds stage 0 on the integrator
+constexpr double kMixedLimit = 0.5;
+class MixedBound : public ControlBound
+{
+  public:
+    VecX lb = VecX::Constant(1, kMixedLimit);
+    VecX ub = VecX::Constant(1, std::numeric_limits<double>::infinity());
+
+    const VecX &lower_bound() const override
+    {
+        return lb;
+    }
+    const VecX &upper_bound() const override
+    {
+        return ub;
+    }
+    void evaluate(ConstVecXRef x, ConstVecXRef u, VecX &out) const override
+    {
+        out = x + u;
+    }
+    void gradient(ConstVecXRef, ConstVecXRef, MatX &dx, MatX &du) const override
+    {
+        dx = MatX::Ones(1, 1);
+        du = MatX::Ones(1, 1);
+    }
+};
+
+// Integrator with the tracking cost on every stage, twice on stage 2, and the
+// mixed bound on every non-terminal stage
+std::shared_ptr<model::Model> trackingIntegrator(
+  std::shared_ptr<TrackingCost> &tracking)
+{
+    tracking = std::make_shared<TrackingCost>();
+
+    model::Model::Config config;
+    for (uint k = 0; k <= kHorizon; ++k)
+        config.dynamics.push_back(std::make_shared<Integrator>());
+    config.stage_cost    = std::make_shared<Quadratic>();
+    config.terminal_cost = std::make_shared<Quadratic>();
+    config.init_states   = { VecX::Constant(1, kInitial) };
+
+    auto model = std::make_shared<model::Model>(kHorizon, 1.0);
+    model->addRunningCost(tracking);
+    model->addCost(2, tracking);
+    model->addCost(kHorizon, tracking);
+    for (uint k = 0; k < kHorizon; ++k) model->addConstraints<MixedBound>(k);
+    model->finalize(config);
+    return model;
+}
+
+// Random adjoint, zero on the entries that are not unknowns
+ssqp_sensitivity::KKTVector randomAdjoint(const model::Model     &model,
+                                          const ssqp_sensitivity &sensitivity)
+{
+    const uint                  horizon = model.horizon();
+    ssqp_sensitivity::KKTVector adjoint(model.dims(), model.linear_dims());
+    for (uint k = 0; k < horizon; ++k)
+    {
+        if (k > 0) adjoint.x.stage(k).setRandom();
+        adjoint.u.stage(k).setRandom();
+        adjoint.lambda.stage(k).setRandom();
+    }
+    adjoint.x.stage(horizon).setRandom();
+    for (uint k = 0; k <= horizon; ++k)
+        for (const auto &row : sensitivity.activeRows(k))
+            adjoint.mu.stage(k)[row.row] = VecX::Random(1)[0];
+    return adjoint;
+}
 
 // Scalar integrator whose controls start at the bound |u| <= kLimit and leave
 // it once the state is small, with the bound made by make_bound(k) and added
@@ -354,8 +474,8 @@ void hessiansAtReturnedGuess()
             "Solver's terminal Hessian differs");
 }
 
-// The Jacobian blocks of K are the solver's at its return, with D and E cut
-// down to the active rows
+// The Jacobian blocks of K are the solver's at its return, with the active
+// rows of D and E first
 void jacobiansFromSolver()
 {
     auto                 model = boundedIntegrator(1, makeBound<ControlBound>);
@@ -378,14 +498,653 @@ void jacobiansFromSolver()
 
         require(stage.A == qp.stages[k].A && stage.B == qp.stages[k].B,
                 "Dynamics Jacobians of " + name);
-        require(stage.D.rows() == rows.size() && stage.E.rows() == rows.size(),
-                "Active rows of " + name);
+        require(stage.D.rows() == qp.stages[k].D.rows() &&
+                  stage.E.rows() == qp.stages[k].E.rows(),
+                "Rows of " + name);
         for (uint j = 0; j < rows.size(); ++j)
             require(stage.D.row(j) == qp.stages[k].D.row(rows[j].row) &&
                       stage.E.row(j) == qp.stages[k].E.row(rows[j].row),
                     "Active row " + std::to_string(j) + " of " + name);
     }
     require(kkt.Dt.rows() == 0, "Terminal active rows");
+}
+
+constexpr double kStep = 1e-6;
+
+// Stationarity rows of F along the adjoint, the only rows the costs enter
+double costRowsAlongAdjoint(const model::Model                &model,
+                            const solvers::ssqp::Guess        &guess,
+                            const ssqp_sensitivity::KKTVector &adjoint)
+{
+    const uint horizon = model.horizon();
+    VecX       dx, du;
+    double     sum = 0.0;
+    for (uint k = 0; k < horizon; ++k)
+    {
+        model.costs()[k]->gradient(guess.x.stage(k), guess.u.stage(k), dx, du);
+        sum += adjoint.x.stage(k).dot(dx) + adjoint.u.stage(k).dot(du);
+    }
+    model.costs()[horizon]->gradient(guess.x.stage(horizon), VecX(), dx, du);
+    return sum + adjoint.x.stage(horizon).dot(dx);
+}
+
+// A cost's gradient is -a^T dF/dtheta, with dF/dtheta from central
+// differences of F, summed over every stage the cost is on
+void costGradientMatchesResidual()
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model = trackingIntegrator(tracking);
+    solvers::ssqp        solver(*model, accurateParams(solvers::ssqp::ADMM));
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    sensitivity.update();
+    const ssqp_sensitivity::KKTVector adjoint =
+      randomAdjoint(*model, sensitivity);
+
+    VecX theta, gradient, restored;
+    tracking->parameters(theta);
+    sensitivity.costGradient(adjoint, *tracking, gradient);
+    tracking->parameters(restored);
+    require(restored == theta, "Parameters restored");
+
+    VecX expected(theta.size());
+    for (uint i = 0; i < theta.size(); ++i)
+    {
+        const VecX step = kStep * VecX::Unit(theta.size(), i);
+        tracking->update_parameters(theta + step);
+        const double plus = costRowsAlongAdjoint(*model, guess, adjoint);
+        tracking->update_parameters(theta - step);
+        const double minus = costRowsAlongAdjoint(*model, guess, adjoint);
+        expected[i]        = -(plus - minus) / (2.0 * kStep);
+    }
+    tracking->update_parameters(theta);
+
+    requireClose(gradient, expected, "Cost gradient", 1e-6, 1e-6);
+}
+
+// Stage 0 rows of F along the adjoint with the initial state x0, the only
+// rows x_0 enters
+double initialRowsAlongAdjoint(const model::Model                &model,
+                               const ssqp_sensitivity            &sensitivity,
+                               const solvers::ssqp::Guess        &guess,
+                               const ssqp_sensitivity::KKTVector &adjoint,
+                               ConstVecXRef                       x0)
+{
+    const auto u0 = guess.u.stage(0);
+    VecX       dx, du, f, gap;
+    MatX       A, B;
+    model.costs()[0]->gradient(x0, u0, dx, du);
+    model.dynamics()[0]->gradient(x0, u0, A, B);
+    model.dynamics()[0]->evaluate(x0, u0, f);
+    model.dynamics()[0]->state_right_minus(f, guess.x.stage(1), gap);
+
+    VecX   stationarity = du + B.transpose() * guess.lambda.stage(0);
+    double sum          = adjoint.lambda.stage(0).dot(gap);
+
+    const auto &constraints = model.constraints()[0];
+    if (constraints != nullptr)
+    {
+        VecX c;
+        MatX D, E;
+        constraints->evaluate(x0, u0, c);
+        constraints->gradient(x0, u0, D, E);
+        for (const auto &row : sensitivity.activeRows(0))
+        {
+            stationarity -= row.mu * E.row(row.row).transpose();
+            sum          += adjoint.mu.stage(0)[row.row] * c[row.row];
+        }
+    }
+    return sum + adjoint.u.stage(0).dot(stationarity);
+}
+
+// -a^T dF/dx_0, with dF/dx_0 from central differences in the tangent space
+// at x_0
+VecX initialStateDifferences(const model::Model                &model,
+                             const ssqp_sensitivity            &sensitivity,
+                             const solvers::ssqp::Guess        &guess,
+                             const ssqp_sensitivity::KKTVector &adjoint)
+{
+    const auto &dynamics = model.dynamics()[0];
+    const VecX  x0       = guess.x.stage(0);
+    const uint  n        = dynamics->state_diff_size();
+
+    VecX expected(n), shifted;
+    for (uint i = 0; i < n; ++i)
+    {
+        const VecX step = kStep * VecX::Unit(n, i);
+        dynamics->state_right_plus(x0, step, shifted);
+        const double plus =
+          initialRowsAlongAdjoint(model, sensitivity, guess, adjoint, shifted);
+        dynamics->state_right_plus(x0, -step, shifted);
+        const double minus =
+          initialRowsAlongAdjoint(model, sensitivity, guess, adjoint, shifted);
+        expected[i] = -(plus - minus) / (2.0 * kStep);
+    }
+    return expected;
+}
+
+// The x_0 gradient covers the cross Hessian, the dynamics and an active row of
+// stage 0
+void initialStateGradientMatchesResidual()
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model = trackingIntegrator(tracking);
+    solvers::ssqp        solver(*model, accurateParams(solvers::ssqp::ADMM));
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    sensitivity.update();
+    require(!sensitivity.activeRows(0).empty(), "Stage 0 active row");
+    const ssqp_sensitivity::KKTVector adjoint =
+      randomAdjoint(*model, sensitivity);
+
+    VecX gradient;
+    sensitivity.initialStateGradient(adjoint, gradient);
+    requireClose(gradient,
+                 initialStateDifferences(*model, sensitivity, guess, adjoint),
+                 "Initial state gradient",
+                 1e-6,
+                 1e-6);
+}
+
+// On a floating base the x_0 gradient is in the tangent space at x_0
+// Only the dynamics rows are seeded, since K leaves out the dynamics Hessian
+// products that the u_0 rows would bring in
+void initialStateGradientInTangentSpace()
+{
+    constexpr uint horizon = 10;
+    const Mat3     target =
+      Eigen::AngleAxisd(M_PI / 2.0, Vec3::UnitZ()).toRotationMatrix();
+    auto model = rotatingBody(horizon, target);
+
+    auto params      = accurateParams(solvers::ssqp::ADMM);
+    params.max_iter  = 100;
+    params.tolerance = 1e-4;
+
+    solvers::ssqp        solver(*model, params);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    sensitivity.update();
+    ssqp_sensitivity::KKTVector adjoint(model->dims(), model->linear_dims());
+    adjoint.lambda.stage(0).setRandom();
+
+    VecX gradient;
+    sensitivity.initialStateGradient(adjoint, gradient);
+    requireClose(gradient,
+                 initialStateDifferences(*model, sensitivity, guess, adjoint),
+                 "Initial state gradient",
+                 1e-4,
+                 1e-4);
+}
+
+// A cost's analytic parameter gradient matches the central differences of
+// StageCost along a random direction, and those restore the parameters
+// A nonnegative leading compares only that many leading entries
+void requireAnalyticParameterGradient(model::stagewise::StageCost &cost,
+                                      ConstVecXRef x, ConstVecXRef u,
+                                      const uint ndx, const std::string &name,
+                                      const int leading = -1)
+{
+    const VecX s_x = VecX::Random(ndx);
+    const VecX s_u = VecX::Random(u.size());
+
+    VecX theta, restored;
+    cost.parameters(theta);
+    require(theta.size() == cost.parameter_size(), name + " parameter size");
+
+    VecX analytic    = VecX::Zero(cost.parameter_diff_size());
+    VecX differences = VecX::Zero(cost.parameter_diff_size());
+    cost.add_parameter_gradient(x, u, s_x, s_u, 6e-6, analytic);
+    cost.model::stagewise::StageCost::add_parameter_gradient(x,
+                                                             u,
+                                                             s_x,
+                                                             s_u,
+                                                             6e-6,
+                                                             differences);
+
+    // Rotations are restored up to roundoff, since they pass through a matrix
+    cost.parameters(restored);
+    requireClose(restored, theta, name + " parameters restored", 1e-14, 0.0);
+
+    const int compared = leading < 0 ? analytic.size() : leading;
+    requireClose(analytic.head(compared),
+                 differences.head(compared),
+                 name + " parameter gradient",
+                 1e-6,
+                 1e-6);
+}
+
+// Go2 model whose costs are evaluated at a random state, with a unit base
+// quaternion, and random controls
+struct Go2Point
+{
+    model::Model model;
+    VecX         x, u;
+    uint         ndx;
+
+    explicit Go2Point(
+      const model::SolverMode mode = model::SolverMode::ForwardDynamics)
+      : model(1, 0.01, go2Structure(mode))
+      , x(VecX::Random(model.nq() + model.nv()))
+      , u(VecX::Random(model.nu()))
+      , ndx(2 * model.nv())
+    {
+        x.segment(3, 4).normalize();
+    }
+
+    static model::Model::Structure go2Structure(const model::SolverMode mode)
+    {
+        model::Model::Structure structure;
+        structure.from_preset = model::presets::Preset::Go2;
+        structure.solver_mode = mode;
+        return structure;
+    }
+};
+
+// Positive weights of the given size
+VecX randomWeights(const uint size)
+{
+    return VecX::Random(size).cwiseAbs() + VecX::Constant(size, 0.5);
+}
+
+void controlCostParameters()
+{
+    using model::stagewise::predefined::costs::SquaredControlCost;
+
+    Go2Point           point;
+    SquaredControlCost cost(point.model, randomWeights(point.model.nu()));
+    requireAnalyticParameterGradient(cost,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "SquaredControlCost");
+}
+
+void jointCostParameters()
+{
+    using namespace model::stagewise::predefined::costs;
+
+    Go2Point              point;
+    const uint            njoints = point.model.nv() - 6;
+    SquaredJointAngleCost angle(point.model, randomWeights(njoints));
+    requireAnalyticParameterGradient(angle,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "SquaredJointAngleCost");
+
+    SquaredJointVelocityCost velocity(point.model, randomWeights(njoints));
+    requireAnalyticParameterGradient(velocity,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "SquaredJointVelocityCost");
+}
+
+void torqueCostParameters()
+{
+    using model::stagewise::predefined::costs::SquaredIDTorqueCost;
+
+    Go2Point            point(model::SolverMode::ReducedInverseDynamics);
+    SquaredIDTorqueCost cost(point.model, randomWeights(point.model.nu()));
+    requireAnalyticParameterGradient(cost,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "SquaredIDTorqueCost");
+}
+
+// The force part of the controls follows the model's controls
+void forceCostParameters()
+{
+    using model::stagewise::predefined::costs::SquaredForceCost;
+
+    Go2Point   point;
+    const uint nf = 6;
+    const VecX u  = VecX::Random(point.model.nu() + nf);
+
+    SquaredForceCost single(point.model, 0.7);
+    requireAnalyticParameterGradient(single,
+                                     point.x,
+                                     u,
+                                     point.ndx,
+                                     "SquaredForceCost single weight");
+
+    SquaredForceCost vector(point.model, randomWeights(nf));
+    requireAnalyticParameterGradient(vector,
+                                     point.x,
+                                     u,
+                                     point.ndx,
+                                     "SquaredForceCost weight vector");
+}
+
+// World, fixed and turning axes, which the reference frame tests cover
+const std::vector<std::pair<ReferenceFrame, std::string>> &testFrames()
+{
+    static const std::vector<std::pair<ReferenceFrame, std::string>> frames = {
+        {    ReferenceFrame::World, "world" },
+        { ReferenceFrame::yaw(0.7), "fixed" },
+        {     ReferenceFrame::Base,  "base" },
+    };
+    return frames;
+}
+
+void baseTranslationCostParameters()
+{
+    using model::stagewise::predefined::costs::
+      FloatingBaseSquaredTranslationErrorCost;
+
+    Go2Point point;
+    for (const auto &[frame, frame_name] : testFrames())
+    {
+        FloatingBaseSquaredTranslationErrorCost cost(point.model,
+                                                     Vec3::Random(),
+                                                     Vec3(randomWeights(3)),
+                                                     frame);
+        requireAnalyticParameterGradient(
+          cost,
+          point.x,
+          point.u,
+          point.ndx,
+          "FloatingBaseSquaredTranslationErrorCost " + frame_name);
+    }
+}
+
+// Frame costs also take the frame's own axes
+std::vector<std::pair<ReferenceFrame, std::string>> testFrameAxes()
+{
+    auto frames = testFrames();
+    frames.emplace_back(ReferenceFrame::Local, "local");
+    return frames;
+}
+
+void frameTranslationCostParameters()
+{
+    using model::stagewise::predefined::costs::FrameSquaredTranslationErrorCost;
+
+    Go2Point point;
+    for (const auto &[frame, frame_name] : testFrameAxes())
+    {
+        FrameSquaredTranslationErrorCost cost(point.model,
+                                              "FL_foot",
+                                              Vec3::Random(),
+                                              Vec3(randomWeights(3)),
+                                              frame);
+        requireAnalyticParameterGradient(cost,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "FrameSquaredTranslationErrorCost " +
+                                           frame_name);
+    }
+}
+
+void centerOfMassCostParameters()
+{
+    using model::stagewise::predefined::costs::CenterOfMassTrackingCost;
+
+    Go2Point point;
+    for (const auto &[frame, frame_name] : testFrames())
+    {
+        CenterOfMassTrackingCost cost(point.model,
+                                      Vec3::Random(),
+                                      Vec3(randomWeights(3)),
+                                      frame);
+        requireAnalyticParameterGradient(cost,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "CenterOfMassTrackingCost " +
+                                           frame_name);
+    }
+}
+
+void velocityCostParameters()
+{
+    using namespace model::stagewise::predefined::costs;
+
+    Go2Point point;
+    for (const auto &[frame, frame_name] : testFrameAxes())
+    {
+        FloatingBaseSquaredVelocityErrorCost base(point.model,
+                                                  Vec6::Random(),
+                                                  Vec6(randomWeights(6)),
+                                                  frame);
+        requireAnalyticParameterGradient(
+          base,
+          point.x,
+          point.u,
+          point.ndx,
+          "FloatingBaseSquaredVelocityErrorCost " + frame_name);
+
+        FrameSquaredVelocityErrorCost foot(point.model,
+                                           "FL_foot",
+                                           Vec6::Random(),
+                                           Vec6(randomWeights(6)),
+                                           frame);
+        requireAnalyticParameterGradient(foot,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "FrameSquaredVelocityErrorCost " +
+                                           frame_name);
+    }
+}
+
+// On a slope, so that the terrain's gradient enters
+void terrainHeightCostParameters()
+{
+    using model::stagewise::predefined::costs::
+      FrameSquaredTerrainHeightErrorCost;
+
+    Go2Point                           point;
+    FrameSquaredTerrainHeightErrorCost cost(point.model, "FL_foot", 0.3, 1.7);
+    cost.set_terrain(
+      model::terrain::make_terrain<model::terrain::predefined::SlopeTerrain>(
+        0.3,
+        -0.2,
+        0.1));
+    requireAnalyticParameterGradient(cost,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FrameSquaredTerrainHeightErrorCost");
+}
+
+void inverseDistanceCostParameters()
+{
+    using model::stagewise::predefined::costs::FramesInverseSquaredDistanceCost;
+
+    Go2Point point;
+    for (const auto &[frame, frame_name] : testFrames())
+    {
+        FramesInverseSquaredDistanceCost cost(
+          point.model,
+          { "FL_foot", "FR_foot", "RL_foot" },
+          1.3,
+          Vec3(2.0, 3.0, 0.5),
+          frame);
+        requireAnalyticParameterGradient(cost,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "FramesInverseSquaredDistanceCost " +
+                                           frame_name);
+    }
+}
+
+// The reference part of the gradient is Gauss-Newton, exact only at zero
+// error, so away from the reference only the weights are compared
+void baseRotationCostParameters()
+{
+    using model::stagewise::predefined::costs::
+      FloatingBaseSquaredRotationErrorCost;
+
+    Go2Point   point;
+    const Mat3 rotation =
+      Eigen::Quaterniond(point.x[6], point.x[3], point.x[4], point.x[5])
+        .toRotationMatrix();
+
+    FloatingBaseSquaredRotationErrorCost away(
+      point.model,
+      Eigen::Quaterniond::UnitRandom().toRotationMatrix(),
+      Vec3(randomWeights(3)));
+    requireAnalyticParameterGradient(
+      away,
+      point.x,
+      point.u,
+      point.ndx,
+      "FloatingBaseSquaredRotationErrorCost away",
+      3);
+
+    FloatingBaseSquaredRotationErrorCost reached(point.model,
+                                                 rotation,
+                                                 Vec3(randomWeights(3)));
+    requireAnalyticParameterGradient(
+      reached,
+      point.x,
+      point.u,
+      point.ndx,
+      "FloatingBaseSquaredRotationErrorCost reached");
+}
+
+void frameRotationCostParameters()
+{
+    using model::stagewise::predefined::costs::FrameSquaredRotationErrorCost;
+
+    Go2Point point;
+    Mat3     rotation;
+    std::tie(std::ignore, rotation) =
+      point.model.forwardKinematics(point.x.head(point.model.nq()),
+                                    point.model.frameId("FL_foot"));
+
+    FrameSquaredRotationErrorCost away(
+      point.model,
+      "FL_foot",
+      Eigen::Quaterniond::UnitRandom().toRotationMatrix(),
+      Vec3(randomWeights(3)));
+    requireAnalyticParameterGradient(away,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FrameSquaredRotationErrorCost away",
+                                     3);
+
+    FrameSquaredRotationErrorCost reached(point.model,
+                                          "FL_foot",
+                                          rotation,
+                                          Vec3(randomWeights(3)));
+    requireAnalyticParameterGradient(reached,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FrameSquaredRotationErrorCost reached");
+}
+
+void basePoseCostParameters()
+{
+    using model::stagewise::predefined::costs::FloatingBaseSquaredPoseErrorCost;
+
+    Go2Point   point;
+    const Mat3 rotation =
+      Eigen::Quaterniond(point.x[6], point.x[3], point.x[4], point.x[5])
+        .toRotationMatrix();
+
+    FloatingBaseSquaredPoseErrorCost away(
+      point.model,
+      Vec3::Random(),
+      Eigen::Quaterniond::UnitRandom().toRotationMatrix(),
+      Vec6(randomWeights(6)));
+    requireAnalyticParameterGradient(away,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FloatingBaseSquaredPoseErrorCost away",
+                                     6);
+
+    FloatingBaseSquaredPoseErrorCost reached(point.model,
+                                             Vec3(point.x.head<3>()),
+                                             rotation,
+                                             Vec6(randomWeights(6)));
+    requireAnalyticParameterGradient(
+      reached,
+      point.x,
+      point.u,
+      point.ndx,
+      "FloatingBaseSquaredPoseErrorCost reached");
+}
+
+void framePoseCostParameters()
+{
+    using model::stagewise::predefined::costs::FrameSquaredPoseErrorCost;
+
+    Go2Point   point;
+    const Mat4 pose =
+      point.model.forwardKinematicsSE3(point.x.head(point.model.nq()),
+                                       point.model.frameId("FL_foot"));
+
+    FrameSquaredPoseErrorCost away(
+      point.model,
+      "FL_foot",
+      Vec3::Random(),
+      Eigen::Quaterniond::UnitRandom().toRotationMatrix(),
+      Vec6(randomWeights(6)));
+    requireAnalyticParameterGradient(away,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FrameSquaredPoseErrorCost away",
+                                     6);
+
+    FrameSquaredPoseErrorCost reached(point.model,
+                                      "FL_foot",
+                                      pose,
+                                      Vec6(randomWeights(6)));
+    requireAnalyticParameterGradient(reached,
+                                     point.x,
+                                     point.u,
+                                     point.ndx,
+                                     "FrameSquaredPoseErrorCost reached");
+}
+
+// Revolute and prismatic joints have a constant difference Jacobian, so the
+// Gauss-Newton gradient is exact away from the reference
+void configurationCostParameters()
+{
+    using model::stagewise::predefined::costs::SquaredConfigurationErrorCost;
+
+    Go2Point                      point;
+    const uint                    njoints = point.model.nv() - 6;
+    SquaredConfigurationErrorCost legs(point.model,
+                                       VecX::Random(njoints),
+                                       randomWeights(njoints));
+    requireAnalyticParameterGradient(
+      legs,
+      point.x,
+      point.u,
+      point.ndx,
+      "SquaredConfigurationErrorCost floating base");
+
+    model::Model::Structure structure;
+    structure.from_preset = model::presets::Preset::Panda;
+    model::Model arm(1, 0.01, structure);
+
+    const VecX                    x = VecX::Random(arm.nq() + arm.nv());
+    const VecX                    u = VecX::Random(arm.nu());
+    SquaredConfigurationErrorCost cost(arm,
+                                       VecX::Random(arm.nq()),
+                                       randomWeights(arm.nv()));
+    requireAnalyticParameterGradient(
+      cost,
+      x,
+      u,
+      2 * arm.nv(),
+      "SquaredConfigurationErrorCost fixed base");
 }
 }
 
@@ -420,6 +1179,59 @@ void addSensitivityTests(TestContainer &tests)
     tests.addTest(
       std::make_shared<FunctionTest>("Sensitivity_KKTJacobiansFromSolver",
                                      jacobiansFromSolver));
+    tests.addTest(std::make_shared<FunctionTest>("Sensitivity_CostGradient",
+                                                 costGradientMatchesResidual));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_InitialStateGradient",
+                                     initialStateGradientMatchesResidual));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_InitialStateGradientTangent",
+                                     initialStateGradientInTangentSpace));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_SquaredControlCost",
+      controlCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_JointCosts",
+                                     jointCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_SquaredIDTorqueCost",
+      torqueCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_SquaredForceCost",
+      forceCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_FloatingBaseTranslation",
+      baseTranslationCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_FrameTranslation",
+      frameTranslationCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_CenterOfMass",
+                                     centerOfMassCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_Velocity",
+                                     velocityCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_TerrainHeight",
+                                     terrainHeightCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_InverseDistance",
+      inverseDistanceCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_FloatingBaseRotation",
+      baseRotationCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_FrameRotation",
+                                     frameRotationCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_FloatingBasePose",
+      basePoseCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_FramePose",
+                                     framePoseCostParameters));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_CostParameters_Configuration",
+                                     configurationCostParameters));
 }
 }
 }

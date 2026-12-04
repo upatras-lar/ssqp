@@ -97,6 +97,46 @@ class StageCost : public Function
     virtual void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                                 MatXRef Huu) const;
 
+    /** Parameters $\boldsymbol{\theta}$ of the cost, such as its weights and
+     * references
+     * The parameters may lie on a manifold, like a rotation reference, with 
+     * the operator parameter_right_plus between them and their tangent vectors,
+     * as for states
+     * 
+     * A cost has no parameters by default
+     */
+
+    // Size of the parameter vector $\boldsymbol{\theta}$
+    virtual uint parameter_size() const;
+
+    // Size of the parameter tangent vector, $n_{d\theta}$
+    // Defaults to parameter_size
+    virtual uint parameter_diff_size() const;
+
+    // Write the parameter vector $\boldsymbol{\theta}$ (size $n_\theta$) to out
+    virtual void parameters(VecX &out) const;
+
+    // Set the parameter vector $\boldsymbol{\theta}$ (size $n_\theta$)
+    virtual void update_parameters(ConstVecXRef theta);
+
+    // The right plus operator $\boldsymbol{\theta} \oplus \boldsymbol{d\theta}$ (size $n_\theta$) between parameters and a
+    // parameter tangent vector, written to out
+    // Defaults to $\boldsymbol{\theta} + \boldsymbol{d\theta}$
+    virtual void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                                      VecX &out) const;
+
+    /** Add the parameter gradient of the cost gradient along $\boldsymbol{s}$, 
+     * $\nabla_{\theta} (\boldsymbol{s}_x^\top \nabla_x \ell_k + \boldsymbol{s}_u^\top \nabla_u \ell_k)$, evaluated at given $(\boldsymbol{x}, \boldsymbol{u})$, to out, which must already 
+     * be sized $n_{d\theta}$
+     *
+     * Defaults to central differences of the gradient with a step of `step`
+     * along each parameter tangent direction, which set the parameters while
+     * they run and restore them afterwards
+     */
+    virtual void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step, VecXRef out);
+
   protected:
     bool        _enabled = true;
     static uint TOTAL;
@@ -106,6 +146,11 @@ class StageCost : public Function
     // each keeps its size between calls
     mutable VecX _add_scratch_dx, _add_scratch_du;
     mutable MatX _add_scratch_xx, _add_scratch_xu, _add_scratch_uu;
+
+    // Parameters, perturbed parameters, tangent step and gradients of the
+    // default add_parameter_gradient, kept between calls
+    VecX _param_scratch_theta, _param_scratch_perturbed, _param_scratch_step;
+    VecX _param_scratch_dx, _param_scratch_du;
 };
 }
 }

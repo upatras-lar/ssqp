@@ -1727,11 +1727,14 @@ std::shared_ptr<Test> get_floating_base_squared_rotation_error_cost_grad_test()
 
     for (uint k = 0; k <= model->dims().horizon; ++k)
     {
+        // Unequal weights, which the gradient has to apply per axis of the
+        // error
         model->addCost<model::stagewise::predefined::costs::
-                         FloatingBaseSquaredRotationErrorCost>(k,
-                                                               *model.get(),
-                                                               Mat3::Identity(),
-                                                               3.58);
+                         FloatingBaseSquaredRotationErrorCost>(
+          k,
+          *model.get(),
+          Mat3::Identity(),
+          Vec3(3.58, 1.2, 5.1));
     }
 
     model->finalize();
@@ -1839,13 +1842,15 @@ std::shared_ptr<Test> get_frame_squared_rotation_error_cost_grad_test()
 
     for (uint k = 0; k <= model->dims().horizon; ++k)
     {
+        // Unequal weights, which the gradient has to apply per axis of the
+        // error
         model->addCost<
           model::stagewise::predefined::costs::FrameSquaredRotationErrorCost>(
           k,
           *model.get(),
           "trunk",
           Mat3::Identity(),
-          6.59);
+          Vec3(6.59, 2.3, 0.8));
     }
 
     model->finalize();

@@ -25,6 +25,10 @@ class MergedStageCost : public StageCost
     // Add a cost to the end of the sum
     void add(const std::shared_ptr<StageCost> &cost);
 
+    // Number of times cost is summed, which is zero when it was not added or
+    // is not included
+    uint count(const StageCost &cost) const;
+
     // Not supported, since this is enabled if any of its costs is; set it on
     // those instead
     void set_enabled(const bool enabled) override;

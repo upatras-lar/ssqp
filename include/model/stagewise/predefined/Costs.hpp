@@ -63,8 +63,10 @@ class PredefinedStageCost : public StageCost
  *  - $\boldsymbol{w}$ is the weight on the angular term
  * 
  * Assumes:
- *  - The model joint configuration is the first part of the state vector (size 
+ *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`), appearing after the floating base (if present)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
  */
 class SquaredJointAngleCost : public PredefinedStageCost
 {
@@ -84,6 +86,13 @@ class SquaredJointAngleCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const bool _free_flyer;
     const uint _nq, _nv;
@@ -101,6 +110,8 @@ class SquaredJointAngleCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint velocity is the final part of the state vector (size
  *    `model.nv()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
  */
 class SquaredJointVelocityCost : public PredefinedStageCost
 {
@@ -120,6 +131,13 @@ class SquaredJointVelocityCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const uint _nv, _njoints;
     VecX       _weight;
@@ -134,8 +152,10 @@ class SquaredJointVelocityCost : public PredefinedStageCost
  *  - $\boldsymbol{w}$ is the weight on the control term
  * 
  * Assumes:
- *  - The model control is the first part of the control vector (size 
+ *  - The model control is the first part of the control vector (size
  *    `model.nu()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
  */
 class SquaredControlCost : public PredefinedStageCost
 {
@@ -154,6 +174,13 @@ class SquaredControlCost : public PredefinedStageCost
                       VecXRef du) const override;
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
+
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
 
   protected:
     const uint _nu;
@@ -182,6 +209,8 @@ class SquaredControlCost : public PredefinedStageCost
  * the model passes in when it's finalized. A single instance can only be
  * added to several stages if they all have the same forces, so construct one
  * instance per stage otherwise
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
  */
 class SquaredIDTorqueCost : public PredefinedStageCost
 {
@@ -210,6 +239,13 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model *_model;
     const uint   _nq, _nv, _nu;
@@ -221,6 +257,11 @@ class SquaredIDTorqueCost : public PredefinedStageCost
 
     // Holds the torque, sized once by the constructor
     mutable VecX _tau_scratch;
+
+    // Torque derivatives and their product with a direction, for the
+    // parameter gradient
+    MatX _dtau_dx_scratch, _dtau_du_scratch;
+    VecX _dtau_s_scratch;
 };
 
 /** Predefined squared force cost
@@ -235,6 +276,9 @@ class SquaredIDTorqueCost : public PredefinedStageCost
  *  - The model forces make up the second and final part of the control vector,
  *    following the control part of size `model.nu()`, for any remaining
  *    elements
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, which is a single entry when the cost has one 
+ * weight for every force
  */
 class SquaredForceCost : public PredefinedStageCost
 {
@@ -254,6 +298,13 @@ class SquaredForceCost : public PredefinedStageCost
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const uint _nv, _nu;
     double     _weight;
@@ -271,8 +322,15 @@ class SquaredForceCost : public PredefinedStageCost
  *  - $\boldsymbol{w}$ is the weight for the configuration error
  * 
  * Assumes:
- *  - The model joint configuration is the first part of the state vector (size 
+ *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired configuration $\boldsymbol{q}_d$, with the 
+ * tangent step of the model's integrate
+ * 
+ * The parameter gradient of the reference uses the Gauss-Newton approximation,
+ * like the Hessian, which drops the terms with the second derivative of the
+ * difference
  */
 class SquaredConfigurationErrorCost : public PredefinedStageCost
 {
@@ -297,6 +355,16 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    uint parameter_diff_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model *_model;
     const uint   _nq, _nv;
@@ -309,6 +377,13 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
     // difference Jacobian and its weighted rows
     mutable VecX _diff_scratch;
     mutable MatX _jac_scratch, _weighted_jac_scratch;
+
+    // Scratch for the parameter gradient, the difference Jacobian over the
+    // desired configuration and the error's Jacobian along s, and for the
+    // full configuration, tangent step and result of parameter_right_plus
+    MatX         _desired_jac_scratch;
+    VecX         _error_step_scratch;
+    mutable VecX _plus_q_scratch, _plus_v_scratch, _plus_out_scratch;
 };
 
 /** Predefined squared floating base translation error cost
@@ -328,6 +403,8 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *  - The floating base translation is extracted from the base pose of the model
  *    state representation
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired translation $\boldsymbol{t}_d$
  */
 class FloatingBaseSquaredTranslationErrorCost : public PredefinedStageCost
 {
@@ -354,6 +431,13 @@ class FloatingBaseSquaredTranslationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model   *_model;
     const uint     _nq, _nv;
@@ -376,6 +460,12 @@ class FloatingBaseSquaredTranslationErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *  - The floating base orientation is extracted from the base pose of the model
  *    state representation
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired rotation $R_d$ as a quaternion 
+ * (x, y, z, w), with the tangent step $R_d \operatorname{Exp}(\boldsymbol{\delta})$
+ * 
+ * The parameter gradient of the reference uses the Gauss-Newton approximation,
+ * like the Hessian, which drops the terms with the second derivative of the log
  */
 class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
 {
@@ -402,6 +492,16 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    uint parameter_diff_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model *_model;
     const uint   _nq, _nv;
@@ -414,7 +514,7 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
  * Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} D^\top W D$
  *
  * where:
- *  - $D = \log_{SE(3)} T^{-1}T_d$
+ *  - $D = \log_{SE(3)} T_d^{-1}T$
  *  - $T$ is the floating base pose (in $\mathit{SE3}$)
  *  - $T_d$ is the desired floating base pose (in $\mathit{SE3}$)
  *  - $W$ is a weight matrix, made up of parameters $w_p$ for translation and $w_r$
@@ -423,6 +523,13 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its 
+ * translation and its rotation as a quaternion (x, y, z, w), with the tangent 
+ * step $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
+ * 
+ * The parameter gradient of the reference uses the Gauss-Newton approximation,
+ * like the Hessian, which drops the terms with the second derivative of the log
  */
 class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
 {
@@ -478,6 +585,16 @@ class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    uint parameter_diff_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model *_model;
     const uint   _nq, _nv;
@@ -503,6 +620,8 @@ class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *  - The model joint velocity is the final part of the state vector (size
  *    `model.nv()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired velocity $\boldsymbol{v}_d$
  */
 class FloatingBaseSquaredVelocityErrorCost : public PredefinedStageCost
 {
@@ -529,6 +648,13 @@ class FloatingBaseSquaredVelocityErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model   *_model;
     const uint     _nq, _nv;
@@ -551,6 +677,8 @@ class FloatingBaseSquaredVelocityErrorCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired translation $\boldsymbol{t}_d$
  */
 class FrameSquaredTranslationErrorCost : public PredefinedStageCost
 {
@@ -577,6 +705,13 @@ class FrameSquaredTranslationErrorCost : public PredefinedStageCost
                       VecXRef du) const override;
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
+
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
 
   protected:
     const Model      *_model;
@@ -607,6 +742,8 @@ class FrameSquaredTranslationErrorCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $w$, then the desired height $d_d$
  */
 class FrameSquaredTerrainHeightErrorCost : public PredefinedStageCost
 {
@@ -630,6 +767,13 @@ class FrameSquaredTerrainHeightErrorCost : public PredefinedStageCost
                       VecXRef du) const override;
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
+
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
 
   protected:
     const Model      *_model;
@@ -656,10 +800,16 @@ class FrameSquaredTerrainHeightErrorCost : public PredefinedStageCost
  *  - $R$ is the frame rotation for a given frame of the model (in $\mathit{SO3}$)
  *  - $R_d$ is the desired rotation for that frame (in $\mathit{SO3}$)
  *  - $\boldsymbol{w}$ is the weight on the rotation error
- * 
+ *
  * Assumes:
- *  - The model joint configuration is the first part of the state vector (size 
+ *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired rotation $R_d$ as a quaternion 
+ * (x, y, z, w), with the tangent step $R_d \operatorname{Exp}(\boldsymbol{\delta})$
+ * 
+ * The parameter gradient of the reference uses the Gauss-Newton approximation,
+ * like the Hessian, which drops the terms with the second derivative of the log
  */
 class FrameSquaredRotationErrorCost : public PredefinedStageCost
 {
@@ -686,6 +836,16 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    uint parameter_diff_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model      *_model;
     const uint        _nq, _nv;
@@ -701,15 +861,22 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
  * Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} D^\top W D$
  * 
  * where:
- *  - $D = \log_{SE(3)} T^{-1}T_d$
+ *  - $D = \log_{SE(3)} T_d^{-1}T$
  *  - $T$ is the frame pose for a given frame of the model (in $\mathit{SE3}$)
  *  - $T_d$ is the desired pose for that frame (in $\mathit{SE3}$)
  *  - $W$ is a weight matrix, made up of parameters $w_p$ for translation and $w_r$
  *    for rotation
- * 
+ *
  * Assumes:
- *  - The model joint configuration is the first part of the state vector (size 
+ *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its translation
+ * and its rotation as a quaternion (x, y, z, w), with the tangent step 
+ * $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
+ * 
+ * The parameter gradient of the reference uses the Gauss-Newton approximation,
+ * like the Hessian, which drops the terms with the second derivative of the log
  */
 class FrameSquaredPoseErrorCost : public PredefinedStageCost
 {
@@ -761,6 +928,16 @@ class FrameSquaredPoseErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    uint parameter_diff_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model      *_model;
     const uint        _nq, _nv;
@@ -791,6 +968,8 @@ class FrameSquaredPoseErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *  - The model joint velocity is the final part of the state vector (size
  *    `model.nv()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired velocity $\boldsymbol{v}_d$
  */
 class FrameSquaredVelocityErrorCost : public PredefinedStageCost
 {
@@ -818,6 +997,13 @@ class FrameSquaredVelocityErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model      *_model;
     const uint        _nq, _nv;
@@ -843,6 +1029,8 @@ class FrameSquaredVelocityErrorCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the reference point $\boldsymbol{c}_r$
  */
 class CenterOfMassTrackingCost : public PredefinedStageCost
 {
@@ -869,6 +1057,13 @@ class CenterOfMassTrackingCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     const Model *_model;
 
@@ -876,6 +1071,9 @@ class CenterOfMassTrackingCost : public PredefinedStageCost
     const uint     _nq, _nv;
     Vec3           _weight;
     ReferenceFrame _reference_frame;
+
+    // The center of mass Jacobian, for the parameter gradient
+    MatX _com_jac_scratch;
 };
 
 /** Predefined frames squared inverse distance cost
@@ -895,6 +1093,8 @@ class CenterOfMassTrackingCost : public PredefinedStageCost
  * Assumes:
  *  - The model joint configuration is the first part of the state vector (size
  *    `model.nq()`)
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $w$
  */
 class FramesInverseSquaredDistanceCost : public PredefinedStageCost
 {
@@ -923,6 +1123,13 @@ class FramesInverseSquaredDistanceCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                ConstVecXRef s_x, ConstVecXRef s_u,
+                                const double step, VecXRef out) override;
+
   protected:
     // Resolves each frame name to its index once, at construction
     static std::vector<uint> _resolveFrameIds(
@@ -937,6 +1144,10 @@ class FramesInverseSquaredDistanceCost : public PredefinedStageCost
     ReferenceFrame                 _reference_frame;
     mutable MatX                   _jac_scratch;
     mutable std::vector<MatX>      _jac_cache;
+
+    // Each frame's translation in the reference axes, and its Jacobian along
+    // a direction, for the parameter gradient
+    std::vector<Vec3> _translation_scratch, _translation_jac_s_scratch;
 };
 }
 }

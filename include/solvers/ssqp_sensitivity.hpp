@@ -32,6 +32,10 @@ class ssqp_sensitivity
         // Rows farther than this from their bounds are inactive
         // Use -1.0 for the solver's constraint_tolerance
         double active_distance_tolerance = -1.0;
+        // Step along each parameter tangent direction of the central
+        // differences costs use when they have no analytic parameter gradient,
+        // about the cube root of the machine epsilon
+        double parameter_step = 6e-6;
 
         static Params Default()
         {
@@ -107,7 +111,10 @@ class ssqp_sensitivity
         // Dynamics Jacobians, without the configuration difference map of
         // XML models
         MatX A, B;
-        // Jacobians of the active rows, in the order of activeRows(k)
+        // Jacobians of the active rows in their first rows, in the order of
+        // activeRows(k)
+        // They keep every row of the stage, so the rows past the active ones
+        // are unused
         MatX D, E;
     };
 
@@ -156,6 +163,22 @@ class ssqp_sensitivity
     // KKT matrix built by the last update
     const KKTMatrix &kkt() const;
 
+    /** Gradient of the loss with respect to the initial state x_0, given the
+     * adjoint a of the loss, written to out
+     * It is in the tangent space at x_0, and leaves out the loss's own
+     * gradient with respect to x_0, which adds to it
+     */
+    void initialStateGradient(const KKTVector &adjoint, VecX &out) const;
+
+    /** Gradient of the loss with respect to the parameters of cost, given the
+     * adjoint a of the loss, written to out
+     * Sums over every stage the cost is on, in the tangent space of its
+     * parameters. Costs without an analytic parameter gradient use central
+     * differences, which set their parameters while they run
+     */
+    void costGradient(const KKTVector             &adjoint,
+                      model::stagewise::StageCost &cost, VecX &out);
+
   protected:
     const ssqp &_solver;
     Params      _params;
@@ -173,6 +196,9 @@ class ssqp_sensitivity
     // Negated multipliers of a stage's active rows, zero on the other rows
     VecX _neg_mu;
 
+    // A cost's parameter gradient along the adjoint on one stage
+    VecX _stage_parameter_gradient;
+
     void _find_active_set();
     void _merge_box_duplicates(const uint k);
 
@@ -183,7 +209,7 @@ class ssqp_sensitivity
     // Fill _neg_mu for stage k
     void _set_neg_mu(const uint k);
     // Copy the rows of a stage k constraint Jacobian that belong to its active
-    // rows into out
+    // rows into the first rows of out
     void _copy_active_rows(const MatX &all, const uint k, MatX &out) const;
 };
 }

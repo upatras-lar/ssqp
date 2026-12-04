@@ -70,6 +70,74 @@ const ssqp_sensitivity::KKTMatrix &ssqp_sensitivity::kkt() const
     return _kkt;
 }
 
+void ssqp_sensitivity::initialStateGradient(const KKTVector &adjoint,
+                                            VecX            &out) const
+{
+    // x_0 enters the u_0 stationarity rows, the stage 0 dynamics and the
+    // active rows of stage 0
+    const KKTStage &stage = _kkt.stages[0];
+
+    out.noalias()  = stage.Qxu * adjoint.u.stage(0);
+    out.noalias() += stage.A.transpose() * adjoint.lambda.stage(0);
+
+    const std::vector<ActiveRow> &active = _active_rows[0];
+    for (uint j = 0; j < active.size(); ++j)
+    {
+        out.noalias() +=
+          adjoint.mu.stage(0)[active[j].row] * stage.D.row(j).transpose();
+    }
+
+    out = -out;
+}
+
+void ssqp_sensitivity::costGradient(const KKTVector             &adjoint,
+                                    model::stagewise::StageCost &cost,
+                                    VecX                        &out)
+{
+    const model::Model          &model   = _solver._model;
+    const uint                   horizon = model.horizon();
+    const model::CostsContainer &costs   = model.costs();
+    const ssqp::Guess           &guess   = _solver._guess;
+
+    // The cost enters F only through its gradient in the stationarity rows
+    out.setZero(cost.parameter_diff_size());
+
+    for (uint k = 0; k < horizon; ++k)
+    {
+        const uint times = costs[k]->count(cost);
+        if (times > 0)
+        {
+            model::Model::StageScope stage_scope(model, k);
+
+            _stage_parameter_gradient.setZero(out.size());
+            cost.add_parameter_gradient(guess.x.stage(k),
+                                        guess.u.stage(k),
+                                        adjoint.x.stage(k),
+                                        adjoint.u.stage(k),
+                                        _params.parameter_step,
+                                        _stage_parameter_gradient);
+            out -= static_cast<double>(times) * _stage_parameter_gradient;
+        }
+    }
+
+    // The terminal stage has no controls
+    const uint times = costs[horizon]->count(cost);
+    if (times > 0)
+    {
+        const VecX               empty;
+        model::Model::StageScope stage_scope(model, horizon);
+
+        _stage_parameter_gradient.setZero(out.size());
+        cost.add_parameter_gradient(guess.x.stage(horizon),
+                                    empty,
+                                    adjoint.x.stage(horizon),
+                                    empty,
+                                    _params.parameter_step,
+                                    _stage_parameter_gradient);
+        out -= static_cast<double>(times) * _stage_parameter_gradient;
+    }
+}
+
 void ssqp_sensitivity::_find_active_set()
 {
     const model::Model                &model       = _solver._model;
@@ -86,6 +154,19 @@ void ssqp_sensitivity::_find_active_set()
     _active_rows.resize(horizon + 1);
     _flagged_rows.clear();
 
+    // The stage buffers hold the rows of the largest stage, so that no stage
+    // resizes them
+    uint max_rows = 0;
+    for (uint k = 0; k <= horizon; ++k)
+    {
+        max_rows =
+          std::max(max_rows,
+                   static_cast<uint>(_solver._guess.mu.stage(k).size()));
+    }
+    _lower_room.resize(max_rows);
+    _upper_room.resize(max_rows);
+    _neg_mu.resize(max_rows);
+
     for (uint k = 0; k <= horizon; ++k)
     {
         std::vector<ActiveRow> &active = _active_rows[k];
@@ -96,16 +177,16 @@ void ssqp_sensitivity::_find_active_set()
             continue;
         }
 
+        const auto mu = _solver._guess.mu.stage(k);
+
         // The solver caches c at the returned guess
         const VecX &c = _solver._cached_c[k];
-        constraints[k]->right_minus(constraints[k]->lower_bound(),
-                                    c,
-                                    _lower_room);
-        constraints[k]->right_minus(constraints[k]->upper_bound(),
-                                    c,
-                                    _upper_room);
-
-        const auto mu = _solver._guess.mu.stage(k);
+        constraints[k]->right_minus_into(constraints[k]->lower_bound(),
+                                         c,
+                                         _lower_room.head(mu.size()));
+        constraints[k]->right_minus_into(constraints[k]->upper_bound(),
+                                         c,
+                                         _upper_room.head(mu.size()));
 
         for (uint i = 0; i < mu.size(); ++i)
         {
@@ -204,7 +285,7 @@ void ssqp_sensitivity::_merge_box_duplicates(const uint k)
 void ssqp_sensitivity::_set_neg_mu(const uint k)
 {
     // Merged multipliers sit on the first of their duplicate rows
-    _neg_mu.setZero(_solver._guess.mu.stage(k).size());
+    _neg_mu.head(_solver._guess.mu.stage(k).size()).setZero();
     for (const ActiveRow &active : _active_rows[k])
     {
         _neg_mu[active.row] = -active.mu;
@@ -244,9 +325,10 @@ void ssqp_sensitivity::_evaluate_hessians()
         if (!_active_rows[k].empty())
         {
             _set_neg_mu(k);
-            constraints[k]->add_hessprod_xx(x, u, _neg_mu, stage.Qxx);
-            constraints[k]->add_hessprod_xu(x, u, _neg_mu, stage.Qxu);
-            constraints[k]->add_hessprod_uu(x, u, _neg_mu, stage.Quu);
+            const auto neg_mu = _neg_mu.head(guess.mu.stage(k).size());
+            constraints[k]->add_hessprod_xx(x, u, neg_mu, stage.Qxx);
+            constraints[k]->add_hessprod_xu(x, u, neg_mu, stage.Qxu);
+            constraints[k]->add_hessprod_uu(x, u, neg_mu, stage.Quu);
         }
     }
 
@@ -260,7 +342,11 @@ void ssqp_sensitivity::_evaluate_hessians()
     if (!_active_rows[horizon].empty())
     {
         _set_neg_mu(horizon);
-        constraints[horizon]->add_hessprod_xx(x, empty, _neg_mu, _kkt.Qxx_t);
+        constraints[horizon]->add_hessprod_xx(
+          x,
+          empty,
+          _neg_mu.head(guess.mu.stage(horizon).size()),
+          _kkt.Qxx_t);
     }
 }
 
@@ -288,7 +374,9 @@ void ssqp_sensitivity::_copy_active_rows(const MatX &all, const uint k,
 {
     const std::vector<ActiveRow> &active = _active_rows[k];
 
-    out.resize(active.size(), all.cols());
+    // Sized like the solver's block, which keeps the size between updates
+    // while the number of active rows changes
+    out.resize(all.rows(), all.cols());
     for (uint j = 0; j < active.size(); ++j)
     {
         out.row(j) = all.row(active[j].row);

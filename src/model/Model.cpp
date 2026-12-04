@@ -1518,6 +1518,17 @@ void Model::difference(ConstVecXRef q0, ConstVecXRef q1, VecXRef out) const
     out = q0 - q1;
 }
 
+void Model::integrate(ConstVecXRef q, ConstVecXRef v, VecXRef out) const
+{
+    if (_xml)
+    {
+        pinocchio_wrapper::integrate(_impl, q, v, out);
+        return;
+    }
+
+    out = q + v;
+}
+
 void Model::dDifference(ConstVecXRef q0, ConstVecXRef q1, MatX &J,
                         const uint arg_pos) const
 {

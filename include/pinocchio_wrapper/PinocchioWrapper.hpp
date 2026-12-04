@@ -96,6 +96,9 @@ Mat3 JlogSO3(const Mat3 &mat);
 Vec6 logSE3(const Mat4 &mat);
 Mat6 JlogSE3(const Mat4 &mat);
 
+// The SE3 exponential of a twist, linear part first
+Mat4 expSE3(const Vec6 &twist);
+
 Mat6 SE3ToActionMatrixInverse(const Mat4 &mat);
 
 std::shared_ptr<ModelImpl> makeImpl();

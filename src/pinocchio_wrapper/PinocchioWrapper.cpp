@@ -210,6 +210,11 @@ Vec6 logSE3(const Mat4 &mat)
     return pinocchio::log6(mat);
 }
 
+Mat4 expSE3(const Vec6 &twist)
+{
+    return pinocchio::exp6(pinocchio::Motion(twist)).toHomogeneousMatrix();
+}
+
 Mat6 JlogSE3(const Mat4 &mat)
 {
     Mat6 Jlog;

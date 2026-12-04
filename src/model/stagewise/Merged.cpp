@@ -23,6 +23,21 @@ void MergedStageCost::add(const std::shared_ptr<StageCost> &cost)
     _names.insert(_names.end(), names.begin(), names.end());
 }
 
+uint MergedStageCost::count(const StageCost &cost) const
+{
+    const bool any_enabled = enabled();
+
+    uint times = 0;
+    for (uint i = 0; i < _costs.size(); ++i)
+    {
+        if (_costs[i].get() == &cost && _is_enabled(i, any_enabled))
+        {
+            ++times;
+        }
+    }
+    return times;
+}
+
 void MergedStageCost::set_enabled(const bool enabled)
 {
     throw std::runtime_error("Cannot set the enabled state of a merged cost; "

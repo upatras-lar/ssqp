@@ -593,6 +593,10 @@ class Model
     // Output-buffer version of the above; `out` must already be sized (nv)
     void difference(ConstVecXRef q0, ConstVecXRef q1, VecXRef out) const;
 
+    // The configuration q moved by the tangent step v, the inverse of
+    // difference; `out` must already be sized (nq)
+    void integrate(ConstVecXRef q, ConstVecXRef v, VecXRef out) const;
+
     void dDifference(ConstVecXRef q0, ConstVecXRef q1, MatX &J,
                      const uint arg_pos) const;
 
