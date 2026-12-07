@@ -31,7 +31,10 @@ class FDGradFullTrajectoryConstraintViolation;
 
 namespace solvers
 {
+namespace sensitivity
+{
 class ssqp_sensitivity;
+}
 
 /** Load a previously generated SSQP trajectory from a file
  * Input:
@@ -477,7 +480,7 @@ class ssqp
     friend class tests::FDGradFullTrajectoryConstraintViolation;
 
     // Reads the solver's state after a solve to differentiate its solution
-    friend class ssqp_sensitivity;
+    friend class sensitivity::ssqp_sensitivity;
 
     std::deque<std::tuple<double, double, double>> _filter_memory;
 

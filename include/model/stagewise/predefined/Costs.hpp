@@ -86,12 +86,17 @@ class SquaredJointAngleCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const bool _free_flyer;
@@ -131,12 +136,17 @@ class SquaredJointVelocityCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const uint _nv, _njoints;
@@ -175,12 +185,17 @@ class SquaredControlCost : public PredefinedStageCost
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const uint _nu;
@@ -239,12 +254,17 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model *_model;
@@ -259,7 +279,7 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     mutable VecX _tau_scratch;
 
     // Torque derivatives and their product with a direction, for the
-    // parameter gradient
+    // parameter gradient product
     MatX _dtau_dx_scratch, _dtau_du_scratch;
     VecX _dtau_s_scratch;
 };
@@ -298,12 +318,17 @@ class SquaredForceCost : public PredefinedStageCost
     void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Huu) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const uint _nv, _nu;
@@ -328,8 +353,8 @@ class SquaredForceCost : public PredefinedStageCost
  * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired configuration $\boldsymbol{q}_d$, with the 
  * tangent step of the model's integrate
  * 
- * The parameter gradient of the reference uses the Gauss-Newton approximation,
- * like the Hessian, which drops the terms with the second derivative of the
+ * The parameter gradient product of the reference uses the Gauss-Newton
+ * approximation, like the Hessian, which drops the terms with the second derivative of the
  * difference
  */
 class SquaredConfigurationErrorCost : public PredefinedStageCost
@@ -355,6 +380,8 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     uint parameter_diff_size() const override;
     void parameters(VecX &out) const override;
@@ -362,8 +389,11 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
     void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                               VecX &out) const override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model *_model;
@@ -378,8 +408,8 @@ class SquaredConfigurationErrorCost : public PredefinedStageCost
     mutable VecX _diff_scratch;
     mutable MatX _jac_scratch, _weighted_jac_scratch;
 
-    // Scratch for the parameter gradient, the difference Jacobian over the
-    // desired configuration and the error's Jacobian along s, and for the
+    // Scratch for the parameter gradient product, the difference Jacobian over
+    // the desired configuration and the error's Jacobian along s, and for the
     // full configuration, tangent step and result of parameter_right_plus
     MatX         _desired_jac_scratch;
     VecX         _error_step_scratch;
@@ -431,12 +461,17 @@ class FloatingBaseSquaredTranslationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model   *_model;
@@ -464,8 +499,8 @@ class FloatingBaseSquaredTranslationErrorCost : public PredefinedStageCost
  * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired rotation $R_d$ as a quaternion 
  * (x, y, z, w), with the tangent step $R_d \operatorname{Exp}(\boldsymbol{\delta})$
  * 
- * The parameter gradient of the reference uses the Gauss-Newton approximation,
- * like the Hessian, which drops the terms with the second derivative of the log
+ * The parameter gradient product of the reference uses the Gauss-Newton
+ * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */
 class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
 {
@@ -492,6 +527,8 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     uint parameter_diff_size() const override;
     void parameters(VecX &out) const override;
@@ -499,8 +536,11 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
     void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                               VecX &out) const override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model *_model;
@@ -528,8 +568,8 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
  * translation and its rotation as a quaternion (x, y, z, w), with the tangent 
  * step $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
  * 
- * The parameter gradient of the reference uses the Gauss-Newton approximation,
- * like the Hessian, which drops the terms with the second derivative of the log
+ * The parameter gradient product of the reference uses the Gauss-Newton
+ * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */
 class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
 {
@@ -585,6 +625,8 @@ class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     uint parameter_diff_size() const override;
     void parameters(VecX &out) const override;
@@ -592,8 +634,11 @@ class FloatingBaseSquaredPoseErrorCost : public PredefinedStageCost
     void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                               VecX &out) const override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model *_model;
@@ -648,12 +693,17 @@ class FloatingBaseSquaredVelocityErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model   *_model;
@@ -706,12 +756,17 @@ class FrameSquaredTranslationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model      *_model;
@@ -768,12 +823,17 @@ class FrameSquaredTerrainHeightErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model      *_model;
@@ -808,8 +868,8 @@ class FrameSquaredTerrainHeightErrorCost : public PredefinedStageCost
  * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$, then the desired rotation $R_d$ as a quaternion 
  * (x, y, z, w), with the tangent step $R_d \operatorname{Exp}(\boldsymbol{\delta})$
  * 
- * The parameter gradient of the reference uses the Gauss-Newton approximation,
- * like the Hessian, which drops the terms with the second derivative of the log
+ * The parameter gradient product of the reference uses the Gauss-Newton
+ * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */
 class FrameSquaredRotationErrorCost : public PredefinedStageCost
 {
@@ -836,6 +896,8 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     uint parameter_diff_size() const override;
     void parameters(VecX &out) const override;
@@ -843,8 +905,11 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
     void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                               VecX &out) const override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model      *_model;
@@ -875,8 +940,8 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
  * and its rotation as a quaternion (x, y, z, w), with the tangent step 
  * $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
  * 
- * The parameter gradient of the reference uses the Gauss-Newton approximation,
- * like the Hessian, which drops the terms with the second derivative of the log
+ * The parameter gradient product of the reference uses the Gauss-Newton
+ * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */
 class FrameSquaredPoseErrorCost : public PredefinedStageCost
 {
@@ -928,6 +993,8 @@ class FrameSquaredPoseErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     uint parameter_diff_size() const override;
     void parameters(VecX &out) const override;
@@ -935,8 +1002,11 @@ class FrameSquaredPoseErrorCost : public PredefinedStageCost
     void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                               VecX &out) const override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model      *_model;
@@ -997,12 +1067,17 @@ class FrameSquaredVelocityErrorCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model      *_model;
@@ -1057,12 +1132,17 @@ class CenterOfMassTrackingCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     const Model *_model;
@@ -1072,7 +1152,7 @@ class CenterOfMassTrackingCost : public PredefinedStageCost
     Vec3           _weight;
     ReferenceFrame _reference_frame;
 
-    // The center of mass Jacobian, for the parameter gradient
+    // The center of mass Jacobian, for the parameter gradient product
     MatX _com_jac_scratch;
 };
 
@@ -1123,12 +1203,17 @@ class FramesInverseSquaredDistanceCost : public PredefinedStageCost
     void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                         MatXRef Hxx) const override;
 
+    std::shared_ptr<StageCost> clone() const override;
+
     uint parameter_size() const override;
     void parameters(VecX &out) const override;
     void update_parameters(ConstVecXRef theta) override;
     void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                ConstVecXRef s_x, ConstVecXRef s_u,
                                 const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
 
   protected:
     // Resolves each frame name to its index once, at construction
@@ -1146,7 +1231,7 @@ class FramesInverseSquaredDistanceCost : public PredefinedStageCost
     mutable std::vector<MatX>      _jac_cache;
 
     // Each frame's translation in the reference axes, and its Jacobian along
-    // a direction, for the parameter gradient
+    // a direction, for the parameter gradient product
     std::vector<Vec3> _translation_scratch, _translation_jac_s_scratch;
 };
 }

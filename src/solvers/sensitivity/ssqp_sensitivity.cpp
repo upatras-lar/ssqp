@@ -1,4 +1,4 @@
-#include "solvers/ssqp_sensitivity.hpp"
+#include "solvers/sensitivity/ssqp_sensitivity.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +7,8 @@
 namespace ssqp
 {
 namespace solvers
+{
+namespace sensitivity
 {
 ssqp_sensitivity::KKTVector::KKTVector(const model::Dimensions &dims,
                                        const model::Dimensions &lin_dims)
@@ -183,12 +185,12 @@ void ssqp_sensitivity::costGradient(const KKTVector             &adjoint,
             model::Model::StageScope stage_scope(model, k);
 
             _stage_parameter_gradient.setZero(out.size());
-            cost.add_parameter_gradient(guess.x.stage(k),
-                                        guess.u.stage(k),
-                                        adjoint.x.stage(k),
-                                        adjoint.u.stage(k),
-                                        _params.parameter_step,
-                                        _stage_parameter_gradient);
+            cost.add_parameter_gradient_product(guess.x.stage(k),
+                                                guess.u.stage(k),
+                                                adjoint.x.stage(k),
+                                                adjoint.u.stage(k),
+                                                _params.parameter_step,
+                                                _stage_parameter_gradient);
             out -= static_cast<double>(times) * _stage_parameter_gradient;
         }
     }
@@ -201,12 +203,12 @@ void ssqp_sensitivity::costGradient(const KKTVector             &adjoint,
         model::Model::StageScope stage_scope(model, horizon);
 
         _stage_parameter_gradient.setZero(out.size());
-        cost.add_parameter_gradient(guess.x.stage(horizon),
-                                    empty,
-                                    adjoint.x.stage(horizon),
-                                    empty,
-                                    _params.parameter_step,
-                                    _stage_parameter_gradient);
+        cost.add_parameter_gradient_product(guess.x.stage(horizon),
+                                            empty,
+                                            adjoint.x.stage(horizon),
+                                            empty,
+                                            _params.parameter_step,
+                                            _stage_parameter_gradient);
         out -= static_cast<double>(times) * _stage_parameter_gradient;
     }
 }
@@ -561,6 +563,7 @@ void ssqp_sensitivity::_factor_kkt()
 
     _compact_seed.resize(size);
     _compact_adjoint.resize(size);
+}
 }
 }
 }

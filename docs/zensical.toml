@@ -78,6 +78,7 @@ nav = [
       { "solvers" = [
         "reference/ssqpy/solvers/index.md",
         { "search" = "reference/ssqpy/solvers/search.md" },
+        { "sensitivity" = "reference/ssqpy/solvers/sensitivity.md" },
       ] },
     ] },
   ] },
@@ -103,7 +104,10 @@ nav = [
         ] },
       ] },
       { "param_search" = "cpp-reference/ssqp/param_search/index.md" },
-      { "solvers" = "cpp-reference/ssqp/solvers.md" },
+      { "solvers" = [
+        "cpp-reference/ssqp/solvers/index.md",
+        { "sensitivity" = "cpp-reference/ssqp/solvers/sensitivity.md" },
+      ] },
       { "step" = "cpp-reference/ssqp/step.md" },
     ] },
   ] },

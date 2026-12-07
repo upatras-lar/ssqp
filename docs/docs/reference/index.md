@@ -14,6 +14,8 @@ Python surface only; see the [C++ API Reference](../cpp-reference/index.md) for 
 * [`ssqpy.solvers`](ssqpy/solvers/index.md): `ssqp`, `MPC`, `ssqpParams`, `admmParams`, `hpipmParams`, `piqpParams`, `FlatVec`,
   convergence data
 * [`ssqpy.solvers.search`](ssqpy/solvers/search.md): dynamics and hyperparameter search
+* [`ssqpy.solvers.sensitivity`](ssqpy/solvers/sensitivity.md): `ssqp_sensitivity`, `KKTVector` and `loss`, the
+  gradients of an SSQP solution
 
 !!! note
     Custom subclasses (of `StageCost`, `StageDynamics`, `StageConstraints` or `Terrain`) that you write in Python

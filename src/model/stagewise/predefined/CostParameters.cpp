@@ -27,7 +27,17 @@ void SquaredJointAngleCost::update_parameters(ConstVecXRef theta)
     _weight = theta;
 }
 
-void SquaredJointAngleCost::add_parameter_gradient(
+void SquaredJointAngleCost::add_parameter_gradient(ConstVecXRef x,
+                                                   ConstVecXRef u,
+                                                   const double step,
+                                                   VecXRef      out)
+{
+    // The cost is 0.5 * sum (w_i q_i)^2
+    ConstVecXRef q  = _free_flyer ? x.segment(7, _nq - 7) : x.head(_nq);
+    out            += (_weight.array() * q.array().square()).matrix();
+}
+
+void SquaredJointAngleCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -63,7 +73,16 @@ void SquaredJointVelocityCost::update_parameters(ConstVecXRef theta)
     _weight = theta;
 }
 
-void SquaredJointVelocityCost::add_parameter_gradient(
+void SquaredJointVelocityCost::add_parameter_gradient(ConstVecXRef x,
+                                                      ConstVecXRef u,
+                                                      const double step,
+                                                      VecXRef      out)
+{
+    // The cost is 0.5 * sum (w_i v_i)^2
+    out += (_weight.array() * x.tail(_njoints).array().square()).matrix();
+}
+
+void SquaredJointVelocityCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -91,9 +110,15 @@ void SquaredControlCost::update_parameters(ConstVecXRef theta)
 }
 
 void SquaredControlCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                                ConstVecXRef s_x,
-                                                ConstVecXRef s_u,
                                                 const double step, VecXRef out)
+{
+    // The cost is 0.5 * sum (w_i u_i)^2
+    out += (_weight.array() * u.head(_nu).array().square()).matrix();
+}
+
+void SquaredControlCost::add_parameter_gradient_product(
+  ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
+  const double step, VecXRef out)
 {
     // s_u^T (w^2 u) is linear in each w_i^2
     out.head(_nu) +=
@@ -119,9 +144,16 @@ void SquaredIDTorqueCost::update_parameters(ConstVecXRef theta)
 }
 
 void SquaredIDTorqueCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                                 ConstVecXRef s_x,
-                                                 ConstVecXRef s_u,
                                                  const double step, VecXRef out)
+{
+    // The cost is 0.5 * sum (w_i tau_i)^2
+    _model->getActuatedTorqueVector(x, u, _tau_scratch, _forces, _wrenches);
+    out += (_weight.array() * _tau_scratch.array().square()).matrix();
+}
+
+void SquaredIDTorqueCost::add_parameter_gradient_product(
+  ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
+  const double step, VecXRef out)
 {
     // s^T J^T (w^2 tau) is linear in each w_i^2, with J the torque Jacobian
     _model->getActuatedTorqueVector(x, u, _tau_scratch, _forces, _wrenches);
@@ -174,9 +206,26 @@ void SquaredForceCost::update_parameters(ConstVecXRef theta)
 }
 
 void SquaredForceCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                              ConstVecXRef s_x,
-                                              ConstVecXRef s_u,
                                               const double step, VecXRef out)
+{
+    assert(u.size() >= _nu && "Invalid control passed (size < nu)");
+
+    // The cost is 0.5 * sum (w_i f_i)^2, with one w for every f_i when there
+    // is a single weight
+    const uint nf = u.size() - _nu;
+    if (_single_weight)
+    {
+        out[0] += _weight * u.tail(nf).squaredNorm();
+    }
+    else
+    {
+        out += (_weight_vec.array() * u.tail(nf).array().square()).matrix();
+    }
+}
+
+void SquaredForceCost::add_parameter_gradient_product(
+  ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
+  const double step, VecXRef out)
 {
     assert(u.size() >= _nu && "Invalid control passed (size < nu)");
 
@@ -249,7 +298,33 @@ void SquaredConfigurationErrorCost::parameter_right_plus(ConstVecXRef theta,
     out.tail(nq_d) = _plus_out_scratch.tail(nq_d);
 }
 
-void SquaredConfigurationErrorCost::add_parameter_gradient(
+void SquaredConfigurationErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                           ConstVecXRef u,
+                                                           const double step,
+                                                           VecXRef      out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    const uint n = _weight.size();
+
+    VecX &diff = _diff_scratch;
+    _model->difference(x.head(_nq), _full_desired_configuration, diff);
+
+    MatX &Jd = _desired_jac_scratch;
+    Jd.setZero(_nv, _nv);
+    _model->dDifference(x.head(_nq), _full_desired_configuration, Jd, 1);
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves with the desired
+    // configuration by its difference Jacobian
+    VecX &weighted_error = _error_step_scratch;
+    weighted_error = (_weight.array().square() * diff.tail(n).array()).matrix();
+
+    out.head(n) += (_weight.array() * diff.tail(n).array().square()).matrix();
+    out.tail(n).noalias() +=
+      Jd.bottomRightCorner(n, n).transpose() * weighted_error;
+}
+
+void SquaredConfigurationErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -304,6 +379,18 @@ void FloatingBaseSquaredTranslationErrorCost::update_parameters(
 }
 
 void FloatingBaseSquaredTranslationErrorCost::add_parameter_gradient(
+  ConstVecXRef x, ConstVecXRef u, const double step, VecXRef out)
+{
+    const Mat3 A     = _reference_frame.axes(x);
+    const Vec3 error = A.transpose() * (x.head<3>() - _desired_translation);
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves with the desired
+    // translation by -A^T
+    out.head<3>() += (_weight.array() * error.array().square()).matrix();
+    out.tail<3>() -= A * (_weight.array().square() * error.array()).matrix();
+}
+
+void FloatingBaseSquaredTranslationErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -378,6 +465,23 @@ void FloatingBaseSquaredRotationErrorCost::parameter_right_plus(
 }
 
 void FloatingBaseSquaredRotationErrorCost::add_parameter_gradient(
+  ConstVecXRef x, ConstVecXRef u, const double step, VecXRef out)
+{
+    Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
+    Mat3               R = q.toRotationMatrix();
+
+    const Mat3 d       = R.transpose() * _desired_rotation;
+    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
+    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+
+    // The cost is 0.5 * sum (w_i phi_i)^2, and phi moves with the desired
+    // rotation by Jr^-1
+    out.head<3>() += (_weight.array() * phi.array().square()).matrix();
+    out.tail<3>() +=
+      j_r_inv.transpose() * (_weight.array().square() * phi.array()).matrix();
+}
+
+void FloatingBaseSquaredRotationErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -452,7 +556,32 @@ void FloatingBaseSquaredPoseErrorCost::parameter_right_plus(ConstVecXRef theta,
     out.tail<4>()     = Eigen::Quaterniond(rotation).normalized().coeffs();
 }
 
-void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient(
+void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                              ConstVecXRef u,
+                                                              const double step,
+                                                              VecXRef      out)
+{
+    Mat4 pose = Mat4::Zero();
+
+    Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
+
+    pose.topLeftCorner<3, 3>()  = q.toRotationMatrix();
+    pose.topRightCorner<3, 1>() = x.head<3>();
+    pose(3, 3)                  = 1.0;
+
+    const Mat4 d     = _desired_pose_inv * pose;
+    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
+    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+
+    // The cost is 0.5 * D^T W D with W diagonal, and D moves with the desired
+    // pose by -Jlog6 Ad(d^-1)
+    out.head<6>() += 0.5 * log6.array().square().matrix();
+    out.tail<6>() -=
+      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
+      (Jlog6.transpose() * (_weight * log6));
+}
+
+void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -499,6 +628,31 @@ void FloatingBaseSquaredVelocityErrorCost::update_parameters(ConstVecXRef theta)
 }
 
 void FloatingBaseSquaredVelocityErrorCost::add_parameter_gradient(
+  ConstVecXRef x, ConstVecXRef u, const double step, VecXRef out)
+{
+    assert(x.size() >= _nq + 6 && "Invalid state passed (size < nq + 6)");
+
+    // The velocity, as in add_gradient
+    Vec6                       velocity = x.segment<6>(_nq);
+    const ReferenceFrame::Type type     = _reference_frame.type();
+    if (type != ReferenceFrame::Local && type != ReferenceFrame::Base)
+    {
+        Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
+        const Mat3         A =
+          _reference_frame.rotation().transpose() * q.toRotationMatrix();
+
+        velocity.head<3>() = A * velocity.head<3>();
+        velocity.tail<3>() = A * velocity.tail<3>();
+    }
+    const Vec6 error = velocity - _desired_velocity;
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves against the desired
+    // velocity
+    out.head<6>() += (_weight.array() * error.array().square()).matrix();
+    out.tail<6>() -= (_weight.array().square() * error.array()).matrix();
+}
+
+void FloatingBaseSquaredVelocityErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -549,7 +703,28 @@ void FrameSquaredTranslationErrorCost::update_parameters(ConstVecXRef theta)
     _desired_translation = theta.tail<3>();
 }
 
-void FrameSquaredTranslationErrorCost::add_parameter_gradient(
+void FrameSquaredTranslationErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                              ConstVecXRef u,
+                                                              const double step,
+                                                              VecXRef      out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    Vec3 pos;
+    Mat3 R;
+    std::tie(pos, R) = _model->forwardKinematics(x.head(_nq), _frame_id);
+
+    const ReferenceFrame::Type type = _reference_frame.type();
+    const Mat3 A = type == ReferenceFrame::Local ? R : _reference_frame.axes(x);
+    const Vec3 error = A.transpose() * (pos - _desired_translation);
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves with the desired
+    // translation by -A^T
+    out.head<3>() += (_weight.array() * error.array().square()).matrix();
+    out.tail<3>() -= A * (_weight.array().square() * error.array()).matrix();
+}
+
+void FrameSquaredTranslationErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -612,6 +787,23 @@ void FrameSquaredTerrainHeightErrorCost::update_parameters(ConstVecXRef theta)
 }
 
 void FrameSquaredTerrainHeightErrorCost::add_parameter_gradient(
+  ConstVecXRef x, ConstVecXRef u, const double step, VecXRef out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    Vec3 pos;
+    std::tie(pos, std::ignore) =
+      _model->forwardKinematics(x.head(_nq), _frame_id);
+
+    const double error =
+      pos[2] - cost_terrain()->at(pos[0], pos[1]).height - _desired_height;
+
+    // The cost is 0.5 * (w e)^2, and e moves against the desired height
+    out[0] += _weight * error * error;
+    out[1] -= _weight * _weight * error;
+}
+
+void FrameSquaredTerrainHeightErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -683,7 +875,29 @@ void FrameSquaredRotationErrorCost::parameter_right_plus(ConstVecXRef theta,
     out.tail<4>() = (q * step).normalized().coeffs();
 }
 
-void FrameSquaredRotationErrorCost::add_parameter_gradient(
+void FrameSquaredRotationErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                           ConstVecXRef u,
+                                                           const double step,
+                                                           VecXRef      out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    Mat3 R;
+    std::tie(std::ignore, R) =
+      _model->forwardKinematics(x.head(_nq), _frame_id);
+
+    const Mat3 d       = R.transpose() * _desired_rotation;
+    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
+    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+
+    // The cost is 0.5 * sum (w_i phi_i)^2, and phi moves with the desired
+    // rotation by Jr^-1
+    out.head<3>() += (_weight.array() * phi.array().square()).matrix();
+    out.tail<3>() +=
+      j_r_inv.transpose() * (_weight.array().square() * phi.array()).matrix();
+}
+
+void FrameSquaredRotationErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -765,7 +979,28 @@ void FrameSquaredPoseErrorCost::parameter_right_plus(ConstVecXRef theta,
     out.tail<4>()     = Eigen::Quaterniond(rotation).normalized().coeffs();
 }
 
-void FrameSquaredPoseErrorCost::add_parameter_gradient(
+void FrameSquaredPoseErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                       ConstVecXRef u,
+                                                       const double step,
+                                                       VecXRef      out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    Mat4 pose = _model->forwardKinematicsSE3(x.head(_nq), _frame_id);
+
+    const Mat4 d     = _desired_pose_inv * pose;
+    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
+    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+
+    // The cost is 0.5 * D^T W D with W diagonal, and D moves with the desired
+    // pose by -Jlog6 Ad(d^-1)
+    out.head<6>() += 0.5 * log6.array().square().matrix();
+    out.tail<6>() -=
+      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
+      (Jlog6.transpose() * (_weight * log6));
+}
+
+void FrameSquaredPoseErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -811,7 +1046,38 @@ void FrameSquaredVelocityErrorCost::update_parameters(ConstVecXRef theta)
     _desired_velocity = theta.tail<6>();
 }
 
-void FrameSquaredVelocityErrorCost::add_parameter_gradient(
+void FrameSquaredVelocityErrorCost::add_parameter_gradient(ConstVecXRef x,
+                                                           ConstVecXRef u,
+                                                           const double step,
+                                                           VecXRef      out)
+{
+    assert(x.size() >= _nq + _nv && "Invalid state passed (size < nq + nv)");
+
+    const Vec6 local_velocity =
+      _model->frameVelocity(x.head(_nq), x.tail(_nv), _frame_id, true);
+
+    // The velocity in the reference axes, as in add_gradient
+    Mat3 Rt = Mat3::Identity();
+    if (_reference_frame.type() != ReferenceFrame::Local)
+    {
+        Mat3 R;
+        std::tie(std::ignore, R) =
+          _model->forwardKinematics(x.head(_nq), _frame_id);
+        Rt = _reference_frame.axes(x).transpose() * R;
+    }
+
+    Vec6 velocity;
+    velocity.head<3>() = Rt * local_velocity.head<3>();
+    velocity.tail<3>() = Rt * local_velocity.tail<3>();
+    const Vec6 error   = velocity - _desired_velocity;
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves against the desired
+    // velocity
+    out.head<6>() += (_weight.array() * error.array().square()).matrix();
+    out.tail<6>() -= (_weight.array().square() * error.array()).matrix();
+}
+
+void FrameSquaredVelocityErrorCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -888,7 +1154,22 @@ void CenterOfMassTrackingCost::update_parameters(ConstVecXRef theta)
     _cref   = theta.tail<3>();
 }
 
-void CenterOfMassTrackingCost::add_parameter_gradient(
+void CenterOfMassTrackingCost::add_parameter_gradient(ConstVecXRef x,
+                                                      ConstVecXRef u,
+                                                      const double step,
+                                                      VecXRef      out)
+{
+    const Mat3 A = _reference_frame.axes(x);
+    const Vec3 error =
+      A.transpose() * (_model->centerOfMass(x.head(_nq)) - _cref);
+
+    // The cost is 0.5 * sum (w_i e_i)^2, and e moves with the reference point
+    // by -A^T
+    out.head<3>() += (_weight.array() * error.array().square()).matrix();
+    out.tail<3>() -= A * (_weight.array().square() * error.array()).matrix();
+}
+
+void CenterOfMassTrackingCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -938,7 +1219,39 @@ void FramesInverseSquaredDistanceCost::update_parameters(ConstVecXRef theta)
     _weight = theta[0];
 }
 
-void FramesInverseSquaredDistanceCost::add_parameter_gradient(
+void FramesInverseSquaredDistanceCost::add_parameter_gradient(ConstVecXRef x,
+                                                              ConstVecXRef u,
+                                                              const double step,
+                                                              VecXRef      out)
+{
+    assert(x.size() >= _nq && "Invalid state passed (size < nq)");
+
+    const Mat3 Rt = _reference_frame.axes(x).transpose();
+
+    // Each translation in the reference axes, as in evaluate_into
+    _translation_scratch.resize(_frames.size());
+    for (uint i = 0; i < _frames.size(); ++i)
+    {
+        std::tie(_translation_scratch[i], std::ignore) =
+          _model->forwardKinematics(x.head(_nq), _frame_ids[i]);
+        _translation_scratch[i] = Rt * _translation_scratch[i];
+    }
+
+    // The cost is linear in w, so this is the cost divided by w
+    for (uint i = 0; i < _frames.size(); ++i)
+    {
+        for (uint j = i + 1; j < _frames.size(); ++j)
+        {
+            const Vec3 d = _translation_scratch[i] - _translation_scratch[j];
+            out[0] +=
+              1.0 /
+              (2.0 *
+               (_distance_scale.array() * d.array()).matrix().squaredNorm());
+        }
+    }
+}
+
+void FramesInverseSquaredDistanceCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {

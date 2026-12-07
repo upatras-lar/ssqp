@@ -124,6 +124,8 @@ class FunctionStageCost : public StageCost
     inline void hessian_uu(ConstVecXRef x, ConstVecXRef u,
                            MatX &Huu) const override;
 
+    inline std::shared_ptr<StageCost> clone() const override;
+
   protected:
     const EvaluationFunction _eval;
     const GradientFunction   _grad;
@@ -301,6 +303,8 @@ class FunctionStageAddCost
                                MatXRef Hxu) const override;
     inline void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                                MatXRef Huu) const override;
+
+    inline std::shared_ptr<StageCost> clone() const override;
 
   protected:
     const uint _ndx;

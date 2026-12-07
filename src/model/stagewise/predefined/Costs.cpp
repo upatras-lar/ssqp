@@ -157,6 +157,11 @@ void SquaredJointAngleCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
     }
 }
 
+std::shared_ptr<StageCost> SquaredJointAngleCost::clone() const
+{
+    return _clone_as<SquaredJointAngleCost>();
+}
+
 // SquaredJointVelocityCost
 SquaredJointVelocityCost::SquaredJointVelocityCost(const Model       &model,
                                                    const double       weight,
@@ -226,6 +231,11 @@ void SquaredJointVelocityCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
       _weight.array().square().matrix();
 }
 
+std::shared_ptr<StageCost> SquaredJointVelocityCost::clone() const
+{
+    return _clone_as<SquaredJointVelocityCost>();
+}
+
 // SquaredControlCost
 SquaredControlCost::SquaredControlCost(const Model &model, const double weight,
                                        const std::string &name)
@@ -287,6 +297,11 @@ void SquaredControlCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
     assert(u.size() >= _nu && "Invalid control passed (size < nu)");
 
     Huu.topLeftCorner(_nu, _nu).diagonal() += _weight.array().square().matrix();
+}
+
+std::shared_ptr<StageCost> SquaredControlCost::clone() const
+{
+    return _clone_as<SquaredControlCost>();
 }
 
 // SquaredIDTorqueCost
@@ -433,6 +448,11 @@ void SquaredIDTorqueCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
            _weight.array().square().matrix().asDiagonal() * dtau_du;
 }
 
+std::shared_ptr<StageCost> SquaredIDTorqueCost::clone() const
+{
+    return _clone_as<SquaredIDTorqueCost>();
+}
+
 // SquaredForceCost
 SquaredForceCost::SquaredForceCost(const Model &model, const double weight,
                                    const std::string &name)
@@ -524,6 +544,11 @@ void SquaredForceCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
         Huu.bottomRightCorner(u.size() - _nu, u.size() - _nu).diagonal() +=
           _weight_vec.array().square().matrix();
     }
+}
+
+std::shared_ptr<StageCost> SquaredForceCost::clone() const
+{
+    return _clone_as<SquaredForceCost>();
 }
 
 // SquaredConfigurationErrorCost
@@ -693,6 +718,11 @@ void SquaredConfigurationErrorCost::add_hessian_xx(ConstVecXRef x,
     }
 }
 
+std::shared_ptr<StageCost> SquaredConfigurationErrorCost::clone() const
+{
+    return _clone_as<SquaredConfigurationErrorCost>();
+}
+
 // FloatingBaseSquaredTranslationErrorCost
 FloatingBaseSquaredTranslationErrorCost::
   FloatingBaseSquaredTranslationErrorCost(const Model &model,
@@ -818,6 +848,12 @@ void FloatingBaseSquaredTranslationErrorCost::add_hessian_xx(ConstVecXRef x,
       J.transpose() * _weight.array().square().matrix().asDiagonal() * J;
 }
 
+std::shared_ptr<StageCost> FloatingBaseSquaredTranslationErrorCost::clone()
+  const
+{
+    return _clone_as<FloatingBaseSquaredTranslationErrorCost>();
+}
+
 // FloatingBaseSquaredRotationErrorCost
 FloatingBaseSquaredRotationErrorCost::FloatingBaseSquaredRotationErrorCost(
   const Model &model, const Mat3 &desired_rotation, const double weight,
@@ -916,6 +952,11 @@ void FloatingBaseSquaredRotationErrorCost::add_hessian_xx(ConstVecXRef x,
 
     Hxx.block<3, 3>(3, 3) +=
       J.transpose() * _weight.array().square().matrix().asDiagonal() * J;
+}
+
+std::shared_ptr<StageCost> FloatingBaseSquaredRotationErrorCost::clone() const
+{
+    return _clone_as<FloatingBaseSquaredRotationErrorCost>();
 }
 
 // FloatingBaseSquaredPoseErrorCost
@@ -1128,6 +1169,11 @@ void FloatingBaseSquaredPoseErrorCost::add_hessian_xx(ConstVecXRef x,
     Hxx.topLeftCorner<6, 6>() += Jlog6.transpose() * _weight * Jlog6;
 }
 
+std::shared_ptr<StageCost> FloatingBaseSquaredPoseErrorCost::clone() const
+{
+    return _clone_as<FloatingBaseSquaredPoseErrorCost>();
+}
+
 // FloatingBaseSquaredVelocityErrorCost
 FloatingBaseSquaredVelocityErrorCost::FloatingBaseSquaredVelocityErrorCost(
   const Model &model, const Vec6 &desired_velocity, const double weight,
@@ -1274,6 +1320,11 @@ void FloatingBaseSquaredVelocityErrorCost::add_hessian_xx(ConstVecXRef x,
         Hxx +=
           J.transpose() * _weight.array().square().matrix().asDiagonal() * J;
     }
+}
+
+std::shared_ptr<StageCost> FloatingBaseSquaredVelocityErrorCost::clone() const
+{
+    return _clone_as<FloatingBaseSquaredVelocityErrorCost>();
 }
 
 // FrameSquaredTranslationErrorCost
@@ -1440,6 +1491,11 @@ void FrameSquaredTranslationErrorCost::add_hessian_xx(ConstVecXRef x,
     Hxx.topLeftCorner(_nv, _nv).noalias() += JtW * J;
 }
 
+std::shared_ptr<StageCost> FrameSquaredTranslationErrorCost::clone() const
+{
+    return _clone_as<FrameSquaredTranslationErrorCost>();
+}
+
 // FrameSquaredTerrainHeightErrorCost
 FrameSquaredTerrainHeightErrorCost::FrameSquaredTerrainHeightErrorCost(
   const Model &model, const std::string &frame, const double desired_height,
@@ -1536,6 +1592,11 @@ void FrameSquaredTerrainHeightErrorCost::add_hessian_xx(ConstVecXRef x,
 
     Hxx.topLeftCorner(_nv, _nv).noalias() +=
       _weight * _weight * dh * dh.transpose();
+}
+
+std::shared_ptr<StageCost> FrameSquaredTerrainHeightErrorCost::clone() const
+{
+    return _clone_as<FrameSquaredTerrainHeightErrorCost>();
 }
 
 // FrameSquaredRotationErrorCost
@@ -1652,6 +1713,11 @@ void FrameSquaredRotationErrorCost::add_hessian_xx(ConstVecXRef x,
 
     Hxx.topLeftCorner(_nv, _nv) +=
       J.transpose() * _weight.array().square().matrix().asDiagonal() * J;
+}
+
+std::shared_ptr<StageCost> FrameSquaredRotationErrorCost::clone() const
+{
+    return _clone_as<FrameSquaredRotationErrorCost>();
 }
 
 // FrameSquaredPoseErrorCost
@@ -1867,6 +1933,11 @@ void FrameSquaredPoseErrorCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
     Hxx.topLeftCorner(_nv, _nv).noalias() += JtW * J;
 }
 
+std::shared_ptr<StageCost> FrameSquaredPoseErrorCost::clone() const
+{
+    return _clone_as<FrameSquaredPoseErrorCost>();
+}
+
 // FrameSquaredVelocityErrorCost
 FrameSquaredVelocityErrorCost::FrameSquaredVelocityErrorCost(
   const Model &model, const std::string &frame, const Vec6 &desired_velocity,
@@ -2032,6 +2103,11 @@ void FrameSquaredVelocityErrorCost::add_hessian_xx(ConstVecXRef x,
       _weight.array().square().matrix().asDiagonal() * _jac_scratch;
 }
 
+std::shared_ptr<StageCost> FrameSquaredVelocityErrorCost::clone() const
+{
+    return _clone_as<FrameSquaredVelocityErrorCost>();
+}
+
 // CenterOfMassTrackingCost
 CenterOfMassTrackingCost::CenterOfMassTrackingCost(
   const Model &model, const Vec3 &cref, const double weight,
@@ -2137,6 +2213,11 @@ void CenterOfMassTrackingCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
 
     Hxx.topLeftCorner(_nv, _nv) +=
       JCoM.transpose() * _weight.array().square().matrix().asDiagonal() * JCoM;
+}
+
+std::shared_ptr<StageCost> CenterOfMassTrackingCost::clone() const
+{
+    return _clone_as<CenterOfMassTrackingCost>();
 }
 
 // FramesInverseSquaredDistanceCost
@@ -2363,6 +2444,11 @@ void FramesInverseSquaredDistanceCost::add_hessian_xx(ConstVecXRef x,
             Hxx.topLeftCorner(_nv, _nv) += _weight * Jd.transpose() * Hd * Jd;
         }
     }
+}
+
+std::shared_ptr<StageCost> FramesInverseSquaredDistanceCost::clone() const
+{
+    return _clone_as<FramesInverseSquaredDistanceCost>();
 }
 }
 }

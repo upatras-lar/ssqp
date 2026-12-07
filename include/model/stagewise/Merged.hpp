@@ -29,6 +29,9 @@ class MergedStageCost : public StageCost
     // is not included
     uint count(const StageCost &cost) const;
 
+    // The summed costs, in the order they were added
+    const std::vector<std::shared_ptr<StageCost>> &costs() const;
+
     // Not supported, since this is enabled if any of its costs is; set it on
     // those instead
     void set_enabled(const bool enabled) override;

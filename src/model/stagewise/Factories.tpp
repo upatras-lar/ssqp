@@ -287,6 +287,16 @@ void FunctionStageCost<EvaluationFunction, GradientFunction, HessianFunction1,
     _hess_uu(x, u, Huu);
 }
 
+template<typename EvaluationFunction, typename GradientFunction,
+         typename HessianFunction1, typename HessianFunction2,
+         typename HessianFunction3>
+std::shared_ptr<StageCost>
+FunctionStageCost<EvaluationFunction, GradientFunction, HessianFunction1,
+                  HessianFunction2, HessianFunction3>::clone() const
+{
+    return _clone_as<FunctionStageCost>();
+}
+
 FunctionStageDynamicsBase::FunctionStageDynamicsBase(
   const std::vector<std::string> names, const uint nx, const uint nu,
   const uint nout, const uint ndx, const VecX &init_state,
@@ -820,6 +830,16 @@ void FunctionStageAddCost<EvaluationFunction, GradientFunction,
                                                             MatXRef Huu) const
 {
     this->_hess_uu(x, u, Huu);
+}
+
+template<typename EvaluationFunction, typename GradientFunction,
+         typename HessianFunction1, typename HessianFunction2,
+         typename HessianFunction3>
+std::shared_ptr<StageCost>
+FunctionStageAddCost<EvaluationFunction, GradientFunction, HessianFunction1,
+                     HessianFunction2, HessianFunction3>::clone() const
+{
+    return this->template _clone_as<FunctionStageAddCost>();
 }
 
 // FunctionStageAddDynamics

@@ -22,10 +22,10 @@ predefined header or the [Python reference](../reference/ssqpy/model/costs.md) f
 | [`ssqp::model::stagewise::predefined::ReferenceFrame`](ssqp/model/stagewise/predefined/index.md#ssqp.model.stagewise.predefined.ReferenceFrame) | `include/types.hpp` | [Reference frames](../concepts/costs-constraints-dynamics.md#reference-frames) |
 | [`Terrain`](ssqp/model/terrain/index.md#ssqp.model.terrain.Terrain) and the [predefined terrains](ssqp/model/terrain/predefined.md) (`ssqp::model::terrain`) | `include/model/terrain/Terrain.hpp`, `include/model/terrain/predefined/` | [Terrain](../concepts/terrain.md) |
 | [`ssqp::model::presets`](ssqp/model/presets.md) | `include/model/presets/Presets.hpp` | |
-| [`ssqp::solvers::ssqp`](ssqp/solvers.md#ssqp.solvers.ssqp), with its nested `Params`, `Guess` and convergence data | `include/solvers/ssqp.hpp` | [SSQP Solver](../concepts/solver.md) |
+| [`ssqp::solvers::ssqp`](ssqp/solvers/index.md#ssqp.solvers.ssqp), with its nested `Params`, `Guess` and convergence data | `include/solvers/ssqp.hpp` | [SSQP Solver](../concepts/solver.md) |
 | [Filter and merit line search](ssqp/step.md) (`ssqp::step`) | `include/sqp_step/filter.hpp`, `include/sqp_step/merit.hpp` | [SSQP Solver](../concepts/solver.md) |
-| [`QPSolver`](ssqp/solvers.md#ssqp.solvers.QPSolver), [`admm_qp`](ssqp/solvers.md#ssqp.solvers.admm_qp), [`hpipm_qp`](ssqp/solvers.md#ssqp.solvers.hpipm_qp), [`piqp_qp`](ssqp/solvers.md#ssqp.solvers.piqp_qp), [`lqr`](ssqp/solvers.md#ssqp.solvers.lqr) (`ssqp::solvers`) | `include/solvers/qp.hpp`, `admm_qp.hpp`, `hpipm_qp.hpp`, `piqp_qp.hpp`, `lqr.hpp` | [QP Solvers](../concepts/qp-solvers.md) |
-| [`ssqp::solvers::MPC`](ssqp/solvers.md#ssqp.solvers.MPC) | `include/solvers/mpc.hpp` | [MPC](../concepts/mpc.md) |
+| [`QPSolver`](ssqp/solvers/index.md#ssqp.solvers.QPSolver), [`admm_qp`](ssqp/solvers/index.md#ssqp.solvers.admm_qp), [`hpipm_qp`](ssqp/solvers/index.md#ssqp.solvers.hpipm_qp), [`piqp_qp`](ssqp/solvers/index.md#ssqp.solvers.piqp_qp), [`lqr`](ssqp/solvers/index.md#ssqp.solvers.lqr) (`ssqp::solvers`) | `include/solvers/qp.hpp`, `admm_qp.hpp`, `hpipm_qp.hpp`, `piqp_qp.hpp`, `lqr.hpp` | [QP Solvers](../concepts/qp-solvers.md) |
+| [`ssqp::solvers::MPC`](ssqp/solvers/index.md#ssqp.solvers.MPC) | `include/solvers/mpc.hpp` | [MPC](../concepts/mpc.md) |
 | [`ssqp::param_search`](ssqp/param_search/index.md): `HyperParamSearch` | `include/param_search/search.hpp` | [Parameter Search](../concepts/parameter-search.md) |
 | [Core types](ssqp/index.md) (`VecX`, `MatX`, `FlatVec`, log levels, …) | `include/types.hpp` | |
 
@@ -44,7 +44,9 @@ All library code lives under `ssqp::`, mirroring the Python package layout:
   in their own namespaces
 * [`ssqp::model::terrain`](ssqp/model/terrain/index.md): `Terrain`, with the
   [predefined terrains](ssqp/model/terrain/predefined.md) in their own namespace
-* [`ssqp::solvers`](ssqp/solvers.md): `ssqp`, `MPC`, `QPSolver`, `admm_qp`, `hpipm_qp`, `piqp_qp`, `lqr`
+* [`ssqp::solvers`](ssqp/solvers/index.md): `ssqp`, `MPC`, `QPSolver`, `admm_qp`, `hpipm_qp`, `piqp_qp`, `lqr`
+* [`ssqp::solvers::sensitivity`](ssqp/solvers/sensitivity.md): `ssqp_sensitivity`, the gradients of an SSQP
+  solution
 * [`ssqp::step`](ssqp/step.md): the filter and merit line search implementations
 * [`ssqp::param_search`](ssqp/param_search/index.md): hyperparameter search
 

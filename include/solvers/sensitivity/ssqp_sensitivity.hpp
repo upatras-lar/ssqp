@@ -1,5 +1,5 @@
-#ifndef SSQP_SOLVERS_SSQP_SENSITIVITY_HPP
-#define SSQP_SOLVERS_SSQP_SENSITIVITY_HPP
+#ifndef SSQP_SOLVERS_SENSITIVITY_SSQP_SENSITIVITY_HPP
+#define SSQP_SOLVERS_SENSITIVITY_SSQP_SENSITIVITY_HPP
 
 #include <vector>
 
@@ -12,6 +12,8 @@
 namespace ssqp
 {
 namespace solvers
+{
+namespace sensitivity
 {
 /** SSQP sensitivity class
  * Differentiates the solution of an SSQP solve by implicit differentiation of
@@ -36,8 +38,8 @@ class ssqp_sensitivity
         // Use -1.0 for the solver's constraint_tolerance
         double active_distance_tolerance = -1.0;
         // Step along each parameter tangent direction of the central
-        // differences costs use when they have no analytic parameter gradient,
-        // about the cube root of the machine epsilon
+        // differences costs use when they have no analytic parameter gradient
+        // product, about the cube root of the machine epsilon
         double parameter_step = 6e-6;
 
         static Params Default()
@@ -185,15 +187,29 @@ class ssqp_sensitivity
 
     /** Gradient of the loss with respect to the initial state x_0, given the
      * adjoint a of the loss, written to out
-     * It is in the tangent space at x_0, and leaves out the loss's own
-     * gradient with respect to x_0, which adds to it
+     * The result accounts only for the solution moving with x_0. If the loss
+     * also reads x_0 directly, the caller must add the loss's own gradient
+     * with respect to x_0 to it
+     *
+     * It is with respect to a tangent perturbation of x_0, so it has the size
+     * of the tangent state. A loss gradient on the coefficients of the
+     * configuration is converted in the same way as the seed (see KKTVector)
+     * before it is added
      */
     void initialStateGradient(const KKTVector &adjoint, VecX &out) const;
 
     /** Gradient of the loss with respect to the parameters of cost, given the
      * adjoint a of the loss, written to out
-     * Sums over every stage the cost is on, in the tangent space of its
-     * parameters. Costs without an analytic parameter gradient use central
+     * The result accounts only for the solution moving with the parameters. If
+     * the loss also reads the parameters directly, the caller must add the
+     * loss's own gradient with respect to them to it
+     *
+     * One cost object can sit on several stages, or more than once on one
+     * stage, and all of them share its parameters, so the result sums the
+     * contributions of every place it sits. It is with respect to a tangent
+     * perturbation of the parameters, so it has parameter_diff_size entries
+     *
+     * Costs without an analytic parameter gradient product use central
      * differences, which set their parameters while they run
      */
     void costGradient(const KKTVector             &adjoint,
@@ -216,7 +232,7 @@ class ssqp_sensitivity
     // Negated multipliers of a stage's active rows, zero on the other rows
     VecX _neg_mu;
 
-    // A cost's parameter gradient along the adjoint on one stage
+    // A cost's parameter gradient product with the adjoint on one stage
     VecX _stage_parameter_gradient;
 
     // Where each stage's blocks start in the compact vectors of the KKT
@@ -251,6 +267,7 @@ class ssqp_sensitivity
     void _add_kkt_block(const uint row, const uint col,
                         const Eigen::MatrixBase<Derived> &block);
 };
+}
 }
 }
 

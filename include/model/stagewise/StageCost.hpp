@@ -1,6 +1,9 @@
 #ifndef SSQP_MODEL_STAGEWISE_STAGE_COST_HPP
 #define SSQP_MODEL_STAGEWISE_STAGE_COST_HPP
 
+#include <stdexcept>
+#include <typeinfo>
+
 #include "model/stagewise/Function.hpp"
 
 namespace ssqp
@@ -34,6 +37,11 @@ class StageCost : public Function
     virtual void set_stage_forces(
       const std::vector<std::shared_ptr<Force>> &forces,
       const std::vector<std::shared_ptr<Force>> &wrenches);
+
+    // A new copy of this cost, with the same parameters and stage forces,
+    // that changes independently of it
+    // Throws by default, for costs that cannot be copied
+    virtual std::shared_ptr<StageCost> clone() const;
 
     // Cost function output size, always $1$
     uint output_size() const final
@@ -125,21 +133,38 @@ class StageCost : public Function
     virtual void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
                                       VecX &out) const;
 
-    /** Add the parameter gradient of the cost gradient along $\boldsymbol{s}$, 
-     * $\nabla_{\theta} (\boldsymbol{s}_x^\top \nabla_x \ell_k + \boldsymbol{s}_u^\top \nabla_u \ell_k)$, evaluated at given $(\boldsymbol{x}, \boldsymbol{u})$, to out, which must already 
+    /** Add the parameter gradient of the cost, $\nabla_{\theta} \ell_k$,
+     * evaluated at given $(\boldsymbol{x}, \boldsymbol{u})$, to out, which must already be sized $n_{d\theta}$
+     *
+     * Defaults to central differences of the cost with a step of `step` along
+     * each parameter tangent direction, which set the parameters while they
+     * run and restore them afterwards
+     */
+    virtual void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                        const double step, VecXRef out);
+
+    /** Add the product of the parameter Jacobian of the cost gradient with
+     * $\boldsymbol{s}$, $\nabla_{\theta} (\boldsymbol{s}_x^\top \nabla_x \ell_k + \boldsymbol{s}_u^\top \nabla_u \ell_k)$, evaluated at given $(\boldsymbol{x}, \boldsymbol{u})$, to out, which must already
      * be sized $n_{d\theta}$
      *
      * Defaults to central differences of the gradient with a step of `step`
      * along each parameter tangent direction, which set the parameters while
      * they run and restore them afterwards
      */
-    virtual void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                        ConstVecXRef s_x, ConstVecXRef s_u,
-                                        const double step, VecXRef out);
+    virtual void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                                ConstVecXRef s_x,
+                                                ConstVecXRef s_u,
+                                                const double step, VecXRef out);
 
   protected:
     bool        _enabled = true;
     static uint TOTAL;
+
+    // A new copy of this cost as a T, for the clone of T
+    // Throws if T is not the exact type of this cost, so that a subclass of
+    // T that does not override clone is not copied as a T
+    template<typename T>
+    std::shared_ptr<StageCost> _clone_as() const;
 
   private:
     // Hold the outputs the default add methods add, one per output so that
@@ -147,11 +172,23 @@ class StageCost : public Function
     mutable VecX _add_scratch_dx, _add_scratch_du;
     mutable MatX _add_scratch_xx, _add_scratch_xu, _add_scratch_uu;
 
-    // Parameters, perturbed parameters, tangent step and gradients of the
-    // default add_parameter_gradient, kept between calls
+    // Parameters, perturbed parameters, tangent step, cost value and
+    // gradients of the default add_parameter_gradient and
+    // add_parameter_gradient_product, kept between calls
     VecX _param_scratch_theta, _param_scratch_perturbed, _param_scratch_step;
+    VecX _param_scratch_value = VecX(1);
     VecX _param_scratch_dx, _param_scratch_du;
 };
+
+template<typename T>
+std::shared_ptr<StageCost> StageCost::_clone_as() const
+{
+    if (typeid(*this) != typeid(T))
+    {
+        throw std::runtime_error("Cost " + _names[0] + " cannot be cloned");
+    }
+    return std::make_shared<T>(static_cast<const T &>(*this));
+}
 }
 }
 }

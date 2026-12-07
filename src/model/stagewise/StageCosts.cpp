@@ -33,6 +33,11 @@ void StageCost::set_stage_forces(
 {
 }
 
+std::shared_ptr<StageCost> StageCost::clone() const
+{
+    throw std::runtime_error("Cost " + _names[0] + " cannot be cloned");
+}
+
 void StageCost::add_gradient(ConstVecXRef x, ConstVecXRef u, VecXRef dx,
                              VecXRef du) const
 {
@@ -86,8 +91,39 @@ void StageCost::parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
 }
 
 void StageCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                       ConstVecXRef s_x, ConstVecXRef s_u,
                                        const double step, VecXRef out)
+{
+    parameters(_param_scratch_theta);
+    _param_scratch_step.setZero(parameter_diff_size());
+
+    for (uint i = 0; i < _param_scratch_step.size(); ++i)
+    {
+        // Cost at theta plus the step, minus that at theta minus the step
+        double difference = 0.0;
+        for (const double sign : { 1.0, -1.0 })
+        {
+            _param_scratch_step[i] = sign * step;
+            parameter_right_plus(_param_scratch_theta,
+                                 _param_scratch_step,
+                                 _param_scratch_perturbed);
+            update_parameters(_param_scratch_perturbed);
+
+            evaluate_into(x, u, _param_scratch_value);
+
+            difference += sign * _param_scratch_value[0];
+        }
+        _param_scratch_step[i] = 0.0;
+
+        out[i] += difference / (2.0 * step);
+    }
+
+    update_parameters(_param_scratch_theta);
+}
+
+void StageCost::add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                               ConstVecXRef s_x,
+                                               ConstVecXRef s_u,
+                                               const double step, VecXRef out)
 {
     parameters(_param_scratch_theta);
     _param_scratch_step.setZero(parameter_diff_size());

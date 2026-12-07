@@ -3,7 +3,8 @@
 #include "Test.hpp"
 #include "model/stagewise/predefined/Costs.hpp"
 #include "model/terrain/predefined/SlopeTerrain.hpp"
-#include "solvers/ssqp_sensitivity.hpp"
+#include "solvers/sensitivity/loss.hpp"
+#include "solvers/sensitivity/ssqp_sensitivity.hpp"
 
 namespace ssqp
 {
@@ -13,8 +14,8 @@ namespace
 {
 using model::stagewise::predefined::ReferenceFrame;
 using solvers::MAX_ITER_REACHED;
-using solvers::ssqp_sensitivity;
 using solvers::SUCCESS;
+using solvers::sensitivity::ssqp_sensitivity;
 
 constexpr uint   kHorizon = 8;
 constexpr double kInitial = 1.0;
@@ -98,6 +99,11 @@ class TrackingCost : public model::stagewise::StageCost
     void hessian_uu(ConstVecXRef, ConstVecXRef u, MatX &h) const override
     {
         h = MatX::Ones(u.size(), u.size());
+    }
+
+    std::shared_ptr<model::stagewise::StageCost> clone() const override
+    {
+        return _clone_as<TrackingCost>();
     }
 
     uint parameter_size() const override
@@ -751,6 +757,131 @@ void adjointMatchesResolves()
     requireClose(cost_gradient, expected, "Cost gradient", 1e-5, 1e-5);
 }
 
+// The full gradients of a loss, through the solution and its own, match
+// central differences of the loss over re-solves
+// The loss holds the tuned tracking cost on every non-terminal stage, as a
+// copy if it is frozen, and a tracking cost of its own on the terminal stage
+void lossGradientsMatchResolves(const bool frozen)
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model  = trackingIntegrator(tracking);
+    const auto                    params = accurateParams(solvers::ssqp::ADMM);
+
+    solvers::sensitivity::loss tracking_loss(*model, frozen);
+    tracking_loss.addRunningCost(tracking);
+    tracking_loss.addCost<TrackingCost>(kHorizon)->update_parameters(
+      Eigen::Vector2d(1.0, -0.4));
+
+    solvers::ssqp        solver(*model, params);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    ssqp_sensitivity sensitivity(solver);
+    sensitivity.update();
+
+    ssqp_sensitivity::KKTVector seed(model->dims(), model->linear_dims());
+    ssqp_sensitivity::KKTVector adjoint(model->dims(), model->linear_dims());
+    tracking_loss.seed(solver, seed);
+    sensitivity.adjoint(seed, adjoint);
+
+    VecX x0_gradient, x0_direct, cost_gradient, cost_direct;
+    sensitivity.initialStateGradient(adjoint, x0_gradient);
+    tracking_loss.directInitialStateGradient(solver, x0_direct);
+    sensitivity.costGradient(adjoint, *tracking, cost_gradient);
+    tracking_loss.directCostGradient(solver, *tracking, cost_direct);
+
+    // Only a loss that holds the tuned cost itself reads its parameters
+    require(cost_direct.isZero(0.0) == frozen, "Direct cost gradient");
+
+    // The loss at a new solve from the model's current initial state and cost
+    const auto resolved_loss = [&]()
+    {
+        solvers::ssqp        resolver(*model, params);
+        solvers::ssqp::Guess resolved(model->dims(), model->linear_dims());
+        require(resolver.solve(resolved) == SUCCESS, "Re-solve state");
+        return tracking_loss.value(resolver);
+    };
+
+    constexpr double h        = 1e-4;
+    const auto      &dynamics = model->dynamics()[0];
+    dynamics->set_init_state(VecX::Constant(1, kInitial + h));
+    const double x0_plus = resolved_loss();
+    dynamics->set_init_state(VecX::Constant(1, kInitial - h));
+    const double x0_minus = resolved_loss();
+    dynamics->set_init_state(VecX::Constant(1, kInitial));
+    requireClose(x0_gradient + x0_direct,
+                 VecX::Constant(1, (x0_plus - x0_minus) / (2.0 * h)),
+                 "Initial state gradient",
+                 1e-5,
+                 1e-5);
+
+    VecX theta;
+    tracking->parameters(theta);
+    VecX expected(theta.size());
+    for (uint i = 0; i < theta.size(); ++i)
+    {
+        const VecX step = h * VecX::Unit(theta.size(), i);
+        tracking->update_parameters(theta + step);
+        const double plus = resolved_loss();
+        tracking->update_parameters(theta - step);
+        const double minus = resolved_loss();
+        expected[i]        = (plus - minus) / (2.0 * h);
+    }
+    tracking->update_parameters(theta);
+    requireClose(cost_gradient + cost_direct,
+                 expected,
+                 "Cost gradient",
+                 1e-5,
+                 1e-5);
+}
+
+void frozenLossGradientsMatchResolves()
+{
+    lossGradientsMatchResolves(true);
+}
+
+void liveLossGradientsMatchResolves()
+{
+    lossGradientsMatchResolves(false);
+}
+
+// A frozen loss keeps the costs it was given as they were, while a loss that
+// is not frozen follows their changes, and a frozen loss refuses costs that
+// cannot be cloned
+void lossFollowsCostsOnlyWhenNotFrozen()
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model = trackingIntegrator(tracking);
+
+    solvers::ssqp        solver(*model, accurateParams(solvers::ssqp::ADMM));
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    solvers::sensitivity::loss frozen(*model, true), live(*model, false);
+    frozen.addRunningCost(tracking);
+    live.addRunningCost(tracking);
+
+    const double frozen_before = frozen.value(solver);
+    const double live_before   = live.value(solver);
+    require(frozen_before == live_before, "Values before the change");
+
+    tracking->w += 1.0;
+    require(frozen.value(solver) == frozen_before, "Frozen loss after it");
+    require(live.value(solver) > live_before,
+            "Loss that is not frozen after it");
+    tracking->w -= 1.0;
+
+    requireThrows([&] { frozen.addCost(0, std::make_shared<Quadratic>()); },
+                  "Frozen loss with a cost that cannot be cloned");
+    live.addCost(0, std::make_shared<Quadratic>());
+
+    std::shared_ptr<TrackingCost> other_tracking;
+    auto                          other = trackingIntegrator(other_tracking);
+    solvers::ssqp other_solver(*other, accurateParams(solvers::ssqp::ADMM));
+    requireThrows([&] { frozen.value(other_solver); },
+                  "Solver on another model");
+}
+
 // Two identical active rows make K singular, which update reports
 void duplicateRowsMakeKSingular()
 {
@@ -765,14 +896,54 @@ void duplicateRowsMakeKSingular()
     requireThrows([&] { sensitivity.update(); }, "Update with duplicate rows");
 }
 
-// A cost's analytic parameter gradient matches the central differences of
-// StageCost along a random direction, and those restore the parameters
-// A nonnegative leading compares only that many leading entries
+// A clone of cost has its type and evaluates exactly like it, and changing
+// the clone's parameters leaves those of cost as they were
+void requireIndependentClone(model::stagewise::StageCost &cost, ConstVecXRef x,
+                             ConstVecXRef u, const uint ndx,
+                             const std::string &name)
+{
+    const std::shared_ptr<model::stagewise::StageCost> copy   = cost.clone();
+    const model::stagewise::StageCost                 &copied = *copy;
+    require(typeid(copied) == typeid(cost), name + " clone type");
+
+    VecX value(1), copy_value(1);
+    cost.evaluate_into(x, u, value);
+    copy->evaluate_into(x, u, copy_value);
+    requireClose(copy_value, value, name + " clone value", 0.0, 0.0);
+
+    VecX dx = VecX::Zero(ndx), du = VecX::Zero(u.size());
+    VecX copy_dx = dx, copy_du = du;
+    cost.add_gradient(x, u, dx, du);
+    copy->add_gradient(x, u, copy_dx, copy_du);
+    requireClose(copy_dx, dx, name + " clone state gradient", 0.0, 0.0);
+    requireClose(copy_du, du, name + " clone control gradient", 0.0, 0.0);
+
+    VecX theta, moved, after;
+    cost.parameters(theta);
+    copy->parameter_right_plus(theta,
+                               VecX::Ones(cost.parameter_diff_size()),
+                               moved);
+    copy->update_parameters(moved);
+    cost.parameters(after);
+    requireClose(after,
+                 theta,
+                 name + " parameters after changing the clone",
+                 0.0,
+                 0.0);
+}
+
+// A cost's clone is independent of it, and its analytic parameter gradient
+// and parameter gradient product match the central differences of StageCost,
+// the product along a random direction, and those restore the parameters
+// A nonnegative leading compares only that many leading entries of the
+// product
 void requireAnalyticParameterGradient(model::stagewise::StageCost &cost,
                                       ConstVecXRef x, ConstVecXRef u,
                                       const uint ndx, const std::string &name,
                                       const int leading = -1)
 {
+    requireIndependentClone(cost, x, u, ndx, name);
+
     const VecX s_x = VecX::Random(ndx);
     const VecX s_u = VecX::Random(u.size());
 
@@ -782,13 +953,14 @@ void requireAnalyticParameterGradient(model::stagewise::StageCost &cost,
 
     VecX analytic    = VecX::Zero(cost.parameter_diff_size());
     VecX differences = VecX::Zero(cost.parameter_diff_size());
-    cost.add_parameter_gradient(x, u, s_x, s_u, 6e-6, analytic);
-    cost.model::stagewise::StageCost::add_parameter_gradient(x,
-                                                             u,
-                                                             s_x,
-                                                             s_u,
-                                                             6e-6,
-                                                             differences);
+    cost.add_parameter_gradient_product(x, u, s_x, s_u, 6e-6, analytic);
+    cost.model::stagewise::StageCost::add_parameter_gradient_product(
+      x,
+      u,
+      s_x,
+      s_u,
+      6e-6,
+      differences);
 
     // Rotations are restored up to roundoff, since they pass through a matrix
     cost.parameters(restored);
@@ -797,6 +969,28 @@ void requireAnalyticParameterGradient(model::stagewise::StageCost &cost,
     const int compared = leading < 0 ? analytic.size() : leading;
     requireClose(analytic.head(compared),
                  differences.head(compared),
+                 name + " parameter gradient product",
+                 1e-6,
+                 1e-6);
+
+    // The parameter gradient of the cost has no approximation, so every entry
+    // is compared
+    analytic.setZero();
+    differences.setZero();
+    cost.add_parameter_gradient(x, u, 6e-6, analytic);
+    cost.model::stagewise::StageCost::add_parameter_gradient(x,
+                                                             u,
+                                                             6e-6,
+                                                             differences);
+
+    cost.parameters(restored);
+    requireClose(restored,
+                 theta,
+                 name + " parameters restored after the gradient",
+                 1e-14,
+                 0.0);
+    requireClose(analytic,
+                 differences,
                  name + " parameter gradient",
                  1e-6,
                  1e-6);
@@ -1229,6 +1423,57 @@ void configurationCostParameters()
       2 * arm.nv(),
       "SquaredConfigurationErrorCost fixed base");
 }
+
+// A predefined cost subclassed without its own clone
+class SubclassedControlCost
+  : public model::stagewise::predefined::costs::SquaredControlCost
+{
+  public:
+    using SquaredControlCost::SquaredControlCost;
+};
+
+// Costs without a clone of their own throw instead of being copied as their
+// base, while the costs the factory makes clone
+void cloneOnlyCopiesWholeCosts()
+{
+    Go2Point              point;
+    SubclassedControlCost subclassed(point.model, 2.0);
+    requireThrows([&] { subclassed.clone(); }, "Clone of a subclass");
+
+    Quadratic quadratic;
+    requireThrows([&] { quadratic.clone(); }, "Clone of a cost without one");
+
+    // 1/2 (x^T x + u^T u), with outputs that are set and with outputs that
+    // are added to
+    const auto set_cost = model::stagewise::factory::make_cost(
+      { "set" },
+      [](ConstVecXRef x, ConstVecXRef u, VecX &out)
+      { out = VecX::Constant(1, 0.5 * (x.squaredNorm() + u.squaredNorm())); },
+      [](ConstVecXRef x, ConstVecXRef u, VecX &dx, VecX &du)
+      {
+          dx = x;
+          du = u;
+      },
+      [](ConstVecXRef x, ConstVecXRef, MatX &h)
+      { h = MatX::Identity(x.size(), x.size()); },
+      [](ConstVecXRef x, ConstVecXRef u, MatX &h)
+      { h = MatX::Zero(x.size(), u.size()); },
+      [](ConstVecXRef, ConstVecXRef u, MatX &h)
+      { h = MatX::Identity(u.size(), u.size()); });
+    requireIndependentClone(*set_cost, point.x, point.u, point.x.size(), "set");
+
+    const auto add_cost = model::stagewise::factory::make_add_cost(
+      { "add" },
+      point.x.size(),
+      [](ConstVecXRef x, ConstVecXRef u, VecXRef out)
+      { out[0] = 0.5 * (x.squaredNorm() + u.squaredNorm()); },
+      [](ConstVecXRef x, ConstVecXRef u, VecXRef dx, VecXRef du)
+      {
+          dx += x;
+          du += u;
+      });
+    requireIndependentClone(*add_cost, point.x, point.u, point.x.size(), "add");
+}
 }
 
 void addSensitivityTests(TestContainer &tests)
@@ -1276,6 +1521,18 @@ void addSensitivityTests(TestContainer &tests)
     tests.addTest(
       std::make_shared<FunctionTest>("Sensitivity_DuplicateRowsMakeKSingular",
                                      duplicateRowsMakeKSingular));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_Loss_FrozenGradientsMatchResolves",
+      frozenLossGradientsMatchResolves));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_Loss_LiveGradientsMatchResolves",
+      liveLossGradientsMatchResolves));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_Loss_FollowsCostsOnlyWhenNotFrozen",
+      lossFollowsCostsOnlyWhenNotFrozen));
+    tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_Clone_OnlyCopiesWholeCosts",
+                                     cloneOnlyCopiesWholeCosts));
     tests.addTest(std::make_shared<FunctionTest>(
       "Sensitivity_CostParameters_SquaredControlCost",
       controlCostParameters));

@@ -38,6 +38,11 @@ uint MergedStageCost::count(const StageCost &cost) const
     return times;
 }
 
+const std::vector<std::shared_ptr<StageCost>> &MergedStageCost::costs() const
+{
+    return _costs;
+}
+
 void MergedStageCost::set_enabled(const bool enabled)
 {
     throw std::runtime_error("Cannot set the enabled state of a merged cost; "

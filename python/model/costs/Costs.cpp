@@ -24,7 +24,7 @@ using namespace model::stagewise::predefined::costs;
 
 struct __attribute__((visibility("default"))) PyStageCost : StageCost
 {
-    NB_TRAMPOLINE(StageCost, 5);
+    NB_TRAMPOLINE(StageCost, 13);
 
     void evaluate(ConstVecXRef x, ConstVecXRef u, VecX &out) const override
     {
@@ -110,6 +110,199 @@ struct __attribute__((visibility("default"))) PyStageCost : StageCost
             throw std::runtime_error(
               "Type mismatch in Python override of "
               "`StageCost::hessian_uu`: expected a matrix (numpy.ndarray)");
+        }
+    }
+
+    // A copy of a Python cost, for its deep copy
+    PyStageCost(const StageCost &other) : StageCost(other) {}
+
+    // Uses the Python cost's clone if it has one, and a deep copy otherwise
+    // The copy must have the cost's own type, so that a subclass whose base
+    // defines clone is not copied as that base
+    std::shared_ptr<StageCost> clone() const override
+    {
+        nanobind::detail::ticket nb_ticket(nb_trampoline, "clone", false);
+        nb::handle               self = nb_trampoline.base();
+
+        nb::object copy =
+          nb_ticket.key.is_valid()
+            ? self.attr(nb_ticket.key)()
+            : nb::module_::import_("copy").attr("deepcopy")(self);
+        if (!copy.type().is(self.type()))
+        {
+            throw std::runtime_error("Cost " + _names[0] + " cannot be cloned");
+        }
+
+        return nb::cast<std::shared_ptr<StageCost>>(copy);
+    }
+
+    uint parameter_size() const override
+    {
+        try
+        {
+            NB_OVERRIDE(parameter_size);
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error("Type mismatch in Python override of "
+                                     "`StageCost::parameter_size`: expected "
+                                     "an int");
+        }
+    }
+
+    uint parameter_diff_size() const override
+    {
+        try
+        {
+            NB_OVERRIDE(parameter_diff_size);
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error("Type mismatch in Python override of "
+                                     "`StageCost::parameter_diff_size`: "
+                                     "expected an int");
+        }
+    }
+
+    void parameters(VecX &out) const override
+    {
+        try
+        {
+            nanobind::detail::ticket nb_ticket(nb_trampoline,
+                                               "parameters",
+                                               false);
+            if (nb_ticket.key.is_valid())
+            {
+                out =
+                  nb::cast<VecX>(nb_trampoline.base().attr(nb_ticket.key)());
+            }
+            else
+            {
+                NBBase::parameters(out);
+            }
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error(
+              "Type mismatch in Python override of "
+              "`StageCost::parameters`: expected a vector (numpy.ndarray)");
+        }
+    }
+
+    void update_parameters(ConstVecXRef theta) override
+    {
+        nanobind::detail::ticket nb_ticket(nb_trampoline,
+                                           "update_parameters",
+                                           false);
+        if (nb_ticket.key.is_valid())
+        {
+            nb_trampoline.base().attr(nb_ticket.key)(theta);
+        }
+        else
+        {
+            NBBase::update_parameters(theta);
+        }
+    }
+
+    void parameter_right_plus(ConstVecXRef theta, ConstVecXRef dtheta,
+                              VecX &out) const override
+    {
+        try
+        {
+            nanobind::detail::ticket nb_ticket(nb_trampoline,
+                                               "parameter_right_plus",
+                                               false);
+            if (nb_ticket.key.is_valid())
+            {
+                out = nb::cast<VecX>(
+                  nb_trampoline.base().attr(nb_ticket.key)(theta, dtheta));
+            }
+            else
+            {
+                NBBase::parameter_right_plus(theta, dtheta, out);
+            }
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error(
+              "Type mismatch in Python override of "
+              "`StageCost::parameter_right_plus`: expected a vector "
+              "(numpy.ndarray)");
+        }
+    }
+
+    // The Python override returns the gradient, which is added to out
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                const double step, VecXRef out) override
+    {
+        try
+        {
+            nanobind::detail::ticket nb_ticket(nb_trampoline,
+                                               "parameter_gradient",
+                                               false);
+            if (!nb_ticket.key.is_valid())
+            {
+                NBBase::add_parameter_gradient(x, u, step, out);
+                return;
+            }
+
+            const VecX gradient = nb::cast<VecX>(
+              nb_trampoline.base().attr(nb_ticket.key)(x, u, step));
+            if (gradient.size() != out.size())
+            {
+                throw std::runtime_error("Python override of "
+                                         "`StageCost::parameter_gradient` "
+                                         "returned the wrong size");
+            }
+            out += gradient;
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error(
+              "Type mismatch in Python override of "
+              "`StageCost::parameter_gradient`: expected a vector "
+              "(numpy.ndarray)");
+        }
+    }
+
+    // The Python override returns the product, which is added to out
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step, VecXRef out) override
+    {
+        try
+        {
+            nanobind::detail::ticket nb_ticket(nb_trampoline,
+                                               "parameter_gradient_product",
+                                               false);
+            if (!nb_ticket.key.is_valid())
+            {
+                NBBase::add_parameter_gradient_product(x,
+                                                       u,
+                                                       s_x,
+                                                       s_u,
+                                                       step,
+                                                       out);
+                return;
+            }
+
+            const VecX product = nb::cast<VecX>(
+              nb_trampoline.base().attr(nb_ticket.key)(x, u, s_x, s_u, step));
+            if (product.size() != out.size())
+            {
+                throw std::runtime_error(
+                  "Python override of "
+                  "`StageCost::parameter_gradient_product` returned the "
+                  "wrong size");
+            }
+            out += product;
+        }
+        catch (const nb::cast_error &e)
+        {
+            throw std::runtime_error(
+              "Type mismatch in Python override of "
+              "`StageCost::parameter_gradient_product`: expected a vector "
+              "(numpy.ndarray)");
         }
     }
 };
@@ -214,6 +407,153 @@ void bind_Costs(nb::module_ &m)
         $\nabla_{uu}^2 \ell_k(\boldsymbol{x}, \boldsymbol{u})$
         Returns:
          Huu: Hessian matrix, $n_u \times n_u$
+        )doc")
+      .def(
+        "clone",
+        [](nb::handle self)
+        {
+            const StageCost &cost = nb::cast<const StageCost &>(self);
+            nb::object       copy = nb::cast(cost.clone());
+
+            // The copy of a predefined cost refers to the same model
+            if (dynamic_cast<const PyStageCost *>(&cost) == nullptr &&
+                nb::hasattr(self, "_model"))
+            {
+                nb::setattr(copy, "_model", self.attr("_model"));
+            }
+
+            return copy;
+        },
+        R"doc(
+        A new copy of the cost, with the same parameters and stage forces, that
+        changes independently of it
+        Predefined costs can be cloned. A cost defined in Python uses its own
+        `clone` if it defines one, which must return a new cost of its exact
+        type, and a deep copy otherwise
+        Raises if the cost cannot be cloned
+        )doc")
+      .def(
+        "__deepcopy__",
+        [](nb::handle self, nb::dict memo)
+        {
+            const StageCost &cost = nb::cast<const StageCost &>(self);
+            if (dynamic_cast<const PyStageCost *>(&cost) == nullptr)
+            {
+                return self.attr("clone")();
+            }
+
+            nb::object copy = nb::inst_alloc(self.type());
+            new (nb::inst_ptr<PyStageCost>(copy)) PyStageCost(cost);
+            nb::inst_mark_ready(copy);
+
+            memo[nb::int_(reinterpret_cast<uintptr_t>(self.ptr()))] = copy;
+            copy.attr("__dict__")
+              .attr("update")(nb::module_::import_("copy").attr(
+                "deepcopy")(self.attr("__dict__"), memo));
+
+            return copy;
+        },
+        nb::arg("memo"),
+        R"doc(
+        Deep copy of the cost
+        A cost defined in Python copies its attributes deeply, and a predefined
+        cost is cloned
+        )doc")
+      .def("parameter_size",
+           &StageCost::parameter_size,
+           R"doc(
+        Size of the parameter vector $\boldsymbol{\theta}$ of the cost, such as
+        its weights and references
+        A cost has no parameters by default
+        )doc")
+      .def("parameter_diff_size",
+           &StageCost::parameter_diff_size,
+           R"doc(
+        Size of the parameter tangent vector, $n_{d\theta}$
+        Defaults to `parameter_size`
+        )doc")
+      .def(
+        "parameters",
+        [](const StageCost &self)
+        {
+            VecX out;
+            self.parameters(out);
+            return out;
+        },
+        R"doc(
+        Get the parameter vector $\boldsymbol{\theta}$ of the cost
+        Returns: parameter vector, $n_\theta \times 1$
+        )doc")
+      .def("update_parameters",
+           &StageCost::update_parameters,
+           nb::arg("theta"),
+           R"doc(
+        Set the parameter vector $\boldsymbol{\theta}$ (size $n_\theta$)
+        )doc")
+      .def(
+        "parameter_right_plus",
+        [](const StageCost &self, ConstVecXRef theta, ConstVecXRef dtheta)
+        {
+            VecX out;
+            self.parameter_right_plus(theta, dtheta, out);
+            return out;
+        },
+        nb::arg("theta"),
+        nb::arg("dtheta"),
+        R"doc(
+        The right plus operator $\boldsymbol{\theta} \oplus \boldsymbol{d\theta}$ between parameters and a
+        parameter tangent vector
+        The parameters may lie on a manifold, like a rotation reference
+        Defaults to $\boldsymbol{\theta} + \boldsymbol{d\theta}$
+        Returns: parameter vector, $n_\theta \times 1$
+        )doc")
+      .def(
+        "parameter_gradient",
+        [](StageCost &self, ConstVecXRef x, ConstVecXRef u, const double step)
+        {
+            VecX out = VecX::Zero(self.parameter_diff_size());
+            self.add_parameter_gradient(x, u, step, out);
+            return out;
+        },
+        nb::arg("x"),
+        nb::arg("u"),
+        nb::arg("step") = 6e-6,
+        R"doc(
+        Get the parameter gradient of the cost, $\nabla_{\theta} \ell_k$,
+        evaluated at given $(\boldsymbol{x}, \boldsymbol{u})$
+        Defaults to central differences of the cost with a step of `step` along
+        each parameter tangent direction, which set the parameters while they
+        run and restore them afterwards. A cost defined in Python may override
+        it with the same arguments
+        Returns: gradient, $n_{d\theta} \times 1$
+        )doc")
+      .def(
+        "parameter_gradient_product",
+        [](StageCost &self,
+           ConstVecXRef x,
+           ConstVecXRef u,
+           ConstVecXRef s_x,
+           ConstVecXRef s_u,
+           const double step)
+        {
+            VecX out = VecX::Zero(self.parameter_diff_size());
+            self.add_parameter_gradient_product(x, u, s_x, s_u, step, out);
+            return out;
+        },
+        nb::arg("x"),
+        nb::arg("u"),
+        nb::arg("s_x"),
+        nb::arg("s_u"),
+        nb::arg("step") = 6e-6,
+        R"doc(
+        Get the product of the parameter Jacobian of the cost gradient with
+        $\boldsymbol{s}$, $\nabla_{\theta} (\boldsymbol{s}_x^\top \nabla_x \ell_k + \boldsymbol{s}_u^\top \nabla_u \ell_k)$, evaluated at given
+        $(\boldsymbol{x}, \boldsymbol{u})$
+        Defaults to central differences of the gradient with a step of `step`
+        along each parameter tangent direction, which set the parameters while
+        they run and restore them afterwards. A cost defined in Python may
+        override it with the same arguments
+        Returns: product, $n_{d\theta} \times 1$
         )doc");
 
     nb::class_<SquaredJointAngleCost, StageCost>(m,
