@@ -202,6 +202,11 @@ MatX MPC::feedbackGain(const uint k) const
     return _solver->feedbackGain(k);
 }
 
+const ssqp &MPC::solver() const
+{
+    return *_solver;
+}
+
 const std::vector<ssqp::ConvergenceData> MPC::getConvergenceData() const
 {
     if (!_keep_convergence_data)

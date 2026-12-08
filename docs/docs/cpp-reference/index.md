@@ -26,7 +26,8 @@ predefined header or the [Python reference](../reference/ssqpy/model/costs.md) f
 | [Filter and merit line search](ssqp/step.md) (`ssqp::step`) | `include/sqp_step/filter.hpp`, `include/sqp_step/merit.hpp` | [SSQP Solver](../concepts/solver.md) |
 | [`QPSolver`](ssqp/solvers/index.md#ssqp.solvers.QPSolver), [`admm_qp`](ssqp/solvers/index.md#ssqp.solvers.admm_qp), [`hpipm_qp`](ssqp/solvers/index.md#ssqp.solvers.hpipm_qp), [`piqp_qp`](ssqp/solvers/index.md#ssqp.solvers.piqp_qp), [`lqr`](ssqp/solvers/index.md#ssqp.solvers.lqr) (`ssqp::solvers`) | `include/solvers/qp.hpp`, `admm_qp.hpp`, `hpipm_qp.hpp`, `piqp_qp.hpp`, `lqr.hpp` | [QP Solvers](../concepts/qp-solvers.md) |
 | [`ssqp::solvers::MPC`](ssqp/solvers/index.md#ssqp.solvers.MPC) | `include/solvers/mpc.hpp` | [MPC](../concepts/mpc.md) |
-| [`ssqp::param_search`](ssqp/param_search/index.md): `HyperParamSearch` | `include/param_search/search.hpp` | [Parameter Search](../concepts/parameter-search.md) |
+| [`ssqp::solvers::sensitivity::ssqp_sensitivity`](ssqp/solvers/sensitivity.md#ssqp.solvers.sensitivity.ssqp_sensitivity), with its nested `Params` and `KKTVector`, and [`loss`](ssqp/solvers/sensitivity.md#ssqp.solvers.sensitivity.loss) | `include/solvers/sensitivity/ssqp_sensitivity.hpp`, `loss.hpp` | [Sensitivity](../concepts/sensitivity.md) |
+| [`ssqp::param_search`](ssqp/param_search.md): `HyperParamSearch` | `include/param_search/search.hpp` | |
 | [Core types](ssqp/index.md) (`VecX`, `MatX`, `FlatVec`, log levels, …) | `include/types.hpp` | |
 
 ## Namespaces
@@ -48,7 +49,7 @@ All library code lives under `ssqp::`, mirroring the Python package layout:
 * [`ssqp::solvers::sensitivity`](ssqp/solvers/sensitivity.md): `ssqp_sensitivity`, the gradients of an SSQP
   solution
 * [`ssqp::step`](ssqp/step.md): the filter and merit line search implementations
-* [`ssqp::param_search`](ssqp/param_search/index.md): hyperparameter search
+* [`ssqp::param_search`](ssqp/param_search.md): hyperparameter search
 
 ## Building against the C++ library
 

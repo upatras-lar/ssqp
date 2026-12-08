@@ -115,6 +115,16 @@ void bind_MPC(nb::module_ &m)
         HPIPM returns the Riccati gain of its last interior point iteration.
         ADMM returns the gain of its final LQR, which also penalizes inactive
         constraints, so it is stiffer. PIQP does not provide a feedback gain.
+           )doc")
+      .def("solver",
+           &MPC::solver,
+           nb::rv_policy::reference_internal,
+           R"doc(
+        The SSQP solver the steps use, which holds the state of the last step
+        It is the same object for the lifetime of the helper, so an
+        `ssqp_sensitivity` of it reads each step once `update` is called. It
+        keeps the helper alive. Solving with it directly bypasses the helper's
+        warm start, so use `step` for that.
            )doc");
 }
 

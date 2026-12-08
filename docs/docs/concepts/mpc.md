@@ -45,5 +45,12 @@ what actually bound the per-step solve time:
 Every `step` variant returns the full `(x, u)` [`FlatVec`](../reference/ssqpy/solvers/index.md#ssqpy.solvers.FlatVec)
 trajectories; in a control loop you typically only apply `u.stage(0)` before the next `step` call.
 
+## Sensitivity
+
+`mpc.solver()` returns the `ssqp` solver the steps use, the same object for the lifetime of the helper. A
+[sensitivity](sensitivity.md#mpc) of it gives the gradients of a loss on the last step's solution with respect to the
+initial state and the parameters of the costs, once `update` is called after the step. Solving with it directly
+bypasses the helper's warm start, so use `step` for that.
+
 See [`examples/mujoco_mpc`](../examples.md) and [`examples/real_mpc`](../examples.md) for complete simulated and
 real-system MPC loops.

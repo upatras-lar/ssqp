@@ -931,6 +931,12 @@ void bind_Costs(nb::module_ &m)
          - The model joint configuration is the first part of the state vector (size
            `model.nq()`)
 
+        Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its
+        translation and its rotation as a quaternion (x, y, z, w), with the tangent step
+        $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first. The tangent is in the
+        frame of $T_d$, so the linear part of a parameter gradient is $R_d^\top$ times the
+        gradient with respect to the translation in world coordinates
+
       )doc")
       .def(nb::init<const Model &,
                     const Mat4 &,
@@ -1276,8 +1282,14 @@ void bind_Costs(nb::module_ &m)
            for rotation
 
         Assumes:
-         - The model joint configuration is the first part of the state vector (size 
+         - The model joint configuration is the first part of the state vector (size
            `model.nq()`)
+
+        Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its
+        translation and its rotation as a quaternion (x, y, z, w), with the tangent step
+        $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first. The tangent is in the
+        frame of $T_d$, so the linear part of a parameter gradient is $R_d^\top$ times the
+        gradient with respect to the translation in world coordinates
       )doc")
       .def(nb::init<const Model &,
                     const std::string &,

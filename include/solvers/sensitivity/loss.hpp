@@ -102,6 +102,25 @@ class loss
     void directCostGradient(const ssqp                  &solver,
                             model::stagewise::StageCost &cost, VecX &out) const;
 
+    /** Value of the loss at the solve sensitivity reads, and its gradient with
+     * respect to the parameters of costs, written to out
+     * The gradient of each cost takes parameter_diff_size entries of out, in
+     * the order of costs. It sums over every stage of the model and the loss
+     * that holds the cost
+     *
+     * If update is set, sensitivity reads the solver's last solve first, and
+     * throws as ssqp_sensitivity::update does. Otherwise it must have read
+     * the last solve already. sensitivity.state() tells how close the solve
+     * is to a KKT point
+     *
+     * If direct is set, the loss's own gradient (see directCostGradient) is
+     * added. It is zero unless the loss holds some of the costs itself
+     */
+    double gradient(
+      ssqp_sensitivity &sensitivity,
+      const std::vector<std::shared_ptr<model::stagewise::StageCost>> &costs,
+      const bool update, const bool direct, VecX &out) const;
+
   protected:
     const model::Model &_model;
     const bool          _frozen;
@@ -118,6 +137,11 @@ class loss
     mutable VecX _value_scratch = VecX(1);
     mutable VecX _control_gradient_scratch;
     mutable VecX _stage_parameter_gradient;
+
+    // The seed and adjoint of gradient and the gradient of one cost from the
+    // sensitivity and the loss itself, kept between calls
+    mutable ssqp_sensitivity::KKTVector _seed_scratch, _adjoint_scratch;
+    mutable VecX _cost_gradient_scratch, _direct_gradient_scratch;
 
     // Add a cost the loss holds as given to stage k
     void _add(const uint                                          k,

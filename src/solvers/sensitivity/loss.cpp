@@ -8,17 +8,42 @@ namespace solvers
 {
 namespace sensitivity
 {
-loss::loss(const model::Model &model, const bool frozen,
-           const double parameter_step)
-  : _model(model)
-  , _frozen(frozen)
-  , _parameter_step(parameter_step)
+namespace
+{
+// Throws if model is not finalized, before its dimensions are read
+const model::Model &finalized(const model::Model &model)
 {
     if (!model.finalized())
     {
         throw std::runtime_error("loss: the model must be finalized");
     }
 
+    return model;
+}
+
+// Resize vector to the current dimensions of model, as its constructor sizes
+// it, which only allocates when they changed
+void fit_dimensions(const model::Model          &model,
+                    ssqp_sensitivity::KKTVector &vector)
+{
+    const model::Dimensions &dims     = model.dims();
+    const model::Dimensions &lin_dims = model.linear_dims();
+
+    vector.x.resize(lin_dims.stage_state);
+    vector.u.resize(dims.stage_control);
+    vector.lambda.resize(lin_dims.stage_state);
+    vector.mu.resize(lin_dims.stage_constraint);
+}
+}
+
+loss::loss(const model::Model &model, const bool frozen,
+           const double parameter_step)
+  : _model(finalized(model))
+  , _frozen(frozen)
+  , _parameter_step(parameter_step)
+  , _seed_scratch(model.dims(), model.linear_dims())
+  , _adjoint_scratch(model.dims(), model.linear_dims())
+{
     _costs.resize(model.horizon() + 1);
 }
 
@@ -181,6 +206,54 @@ void loss::directCostGradient(const ssqp                  &solver,
                                     _stage_parameter_gradient);
         out += static_cast<double>(times) * _stage_parameter_gradient;
     }
+}
+
+double loss::gradient(
+  ssqp_sensitivity                                                &sensitivity,
+  const std::vector<std::shared_ptr<model::stagewise::StageCost>> &costs,
+  const bool update, const bool direct, VecX &out) const
+{
+    const ssqp &solver = sensitivity.solver();
+    _check_solver(solver);
+
+    if (update)
+    {
+        sensitivity.update();
+    }
+
+    // The model's dimensions can change between solves, as in MPC
+    fit_dimensions(_model, _seed_scratch);
+    fit_dimensions(_model, _adjoint_scratch);
+
+    seed(solver, _seed_scratch);
+    sensitivity.adjoint(_seed_scratch, _adjoint_scratch);
+
+    uint size = 0;
+    for (const std::shared_ptr<model::stagewise::StageCost> &cost : costs)
+    {
+        size += cost->parameter_diff_size();
+    }
+    out.resize(size);
+
+    uint offset = 0;
+    for (const std::shared_ptr<model::stagewise::StageCost> &cost : costs)
+    {
+        sensitivity.costGradient(_adjoint_scratch,
+                                 *cost,
+                                 _cost_gradient_scratch);
+
+        if (direct)
+        {
+            directCostGradient(solver, *cost, _direct_gradient_scratch);
+            _cost_gradient_scratch += _direct_gradient_scratch;
+        }
+
+        out.segment(offset, _cost_gradient_scratch.size()) =
+          _cost_gradient_scratch;
+        offset += _cost_gradient_scratch.size();
+    }
+
+    return value(solver);
 }
 
 void loss::_add(const uint                                          k,

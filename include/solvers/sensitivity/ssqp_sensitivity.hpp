@@ -167,6 +167,9 @@ class ssqp_sensitivity
     // State the solve read by the last update returned
     SolverState state() const;
 
+    // The solver whose solves update reads
+    const ssqp &solver() const;
+
     // Active rows of stage k, where stage horizon is the terminal one
     // Duplicate box rows bounding the same entry on the same side are merged
     // into the first of them

@@ -1,5 +1,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/vector.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/eigen/dense.h>
 
 #include "solvers/sensitivity/loss.hpp"
@@ -168,6 +170,39 @@ void bind_loss(nb::module_ &m)
 
         Costs without an analytic parameter gradient use central differences,
         which set their parameters while they run.
+        )doc")
+      .def(
+        "gradient",
+        [](const loss &self,
+           ssqp_sensitivity &sensitivity,
+           const std::vector<std::shared_ptr<model::stagewise::StageCost>>
+             &costs,
+           const bool update,
+           const bool direct)
+        {
+            VecX         out;
+            const double value =
+              self.gradient(sensitivity, costs, update, direct, out);
+            return std::make_pair(value, out);
+        },
+        nb::arg("sensitivity"),
+        nb::arg("costs"),
+        nb::arg("update") = true,
+        nb::arg("direct") = true,
+        R"doc(
+        Value of the loss at the solve the sensitivity reads, and its gradient
+        with respect to the parameters of the costs, as a pair
+        The gradient of each cost takes `parameter_diff_size()` entries, in
+        the order of the costs. It sums over every stage of the model and the
+        loss that holds the cost.
+
+        With update, the sensitivity reads the solver's last solve first, and
+        raises as `ssqp_sensitivity.update` does. Otherwise it must have read
+        the last solve already. `sensitivity.state()` tells how close the
+        solve is to a KKT point.
+
+        With direct, the loss's own gradient (see `directCostGradient`) is
+        added. It is zero unless the loss holds some of the costs itself.
         )doc");
 }
 }

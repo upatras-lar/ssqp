@@ -53,4 +53,5 @@ trajectories as [`FlatVec`](../reference/ssqpy/solvers/index.md) objects, flatte
   predefined costs/constraints that ship with SSQP
 * [The SSQP Solver](../concepts/solver.md): solver parameters, line search methods and QP solver selection
 * [MPC](../concepts/mpc.md): using SSQP in a receding-horizon control loop
+* [Sensitivity](../concepts/sensitivity.md): gradients of a solution, for tuning the costs of a problem
 * [Examples](../examples.md): full trajectory generation and MPC examples for real robot models

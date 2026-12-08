@@ -56,6 +56,11 @@ SolverState ssqp_sensitivity::state() const
     return _state;
 }
 
+const ssqp &ssqp_sensitivity::solver() const
+{
+    return _solver;
+}
+
 const std::vector<ssqp_sensitivity::ActiveRow> &ssqp_sensitivity::activeRows(
   const uint k) const
 {

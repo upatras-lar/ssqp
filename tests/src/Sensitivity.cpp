@@ -3,6 +3,7 @@
 #include "Test.hpp"
 #include "model/stagewise/predefined/Costs.hpp"
 #include "model/terrain/predefined/SlopeTerrain.hpp"
+#include "solvers/mpc.hpp"
 #include "solvers/sensitivity/loss.hpp"
 #include "solvers/sensitivity/ssqp_sensitivity.hpp"
 
@@ -757,6 +758,70 @@ void adjointMatchesResolves()
     requireClose(cost_gradient, expected, "Cost gradient", 1e-5, 1e-5);
 }
 
+// A sensitivity of the MPC helper's solver reads each step, and gives the
+// gradients of a plain solve of the same problem from the same initial state
+void mpcSolverGradientsMatchSolve()
+{
+    std::shared_ptr<TrackingCost> tracking, mpc_tracking;
+    auto                          model     = trackingIntegrator(tracking);
+    auto                          mpc_model = trackingIntegrator(mpc_tracking);
+    const auto                    params = accurateParams(solvers::ssqp::ADMM);
+
+    solvers::MPC::Params mpc_params;
+    mpc_params.sqp_iters = params.max_iter;
+    mpc_params.qp_iters  = params.admm_params.max_iter;
+    solvers::MPC     mpc(*mpc_model, mpc_params, params);
+    ssqp_sensitivity mpc_sensitivity(mpc.solver());
+
+    ssqp_sensitivity::KKTVector seed(model->dims(), model->linear_dims());
+    for (uint k = 0; k < kHorizon; ++k)
+    {
+        seed.x.stage(k + 1).setRandom();
+        seed.u.stage(k).setRandom();
+    }
+
+    ssqp_sensitivity::KKTVector adjoint(model->dims(), model->linear_dims());
+    ssqp_sensitivity::KKTVector mpc_adjoint(model->dims(),
+                                            model->linear_dims());
+    VecX x0_gradient, cost_gradient, mpc_x0_gradient, mpc_cost_gradient;
+
+    for (const double initial : { kInitial, 0.5 * kInitial })
+    {
+        const std::string context = "from " + std::to_string(initial);
+        const VecX        state   = VecX::Constant(1, initial);
+
+        model->dynamics()[0]->set_init_state(state);
+        solvers::ssqp        solver(*model, params);
+        solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+        require(solver.solve(guess) == SUCCESS, "Solve state " + context);
+
+        ssqp_sensitivity sensitivity(solver);
+        sensitivity.update();
+        sensitivity.adjoint(seed, adjoint);
+        sensitivity.initialStateGradient(adjoint, x0_gradient);
+        sensitivity.costGradient(adjoint, *tracking, cost_gradient);
+
+        mpc.step(state);
+        require(mpc_sensitivity.update() == SUCCESS, "MPC state " + context);
+        mpc_sensitivity.adjoint(seed, mpc_adjoint);
+        mpc_sensitivity.initialStateGradient(mpc_adjoint, mpc_x0_gradient);
+        mpc_sensitivity.costGradient(mpc_adjoint,
+                                     *mpc_tracking,
+                                     mpc_cost_gradient);
+
+        requireClose(mpc_x0_gradient,
+                     x0_gradient,
+                     "Initial state gradient " + context,
+                     1e-6,
+                     1e-6);
+        requireClose(mpc_cost_gradient,
+                     cost_gradient,
+                     "Cost gradient " + context,
+                     1e-6,
+                     1e-6);
+    }
+}
+
 // The full gradients of a loss, through the solution and its own, match
 // central differences of the loss over re-solves
 // The loss holds the tuned tracking cost on every non-terminal stage, as a
@@ -843,6 +908,88 @@ void frozenLossGradientsMatchResolves()
 void liveLossGradientsMatchResolves()
 {
     lossGradientsMatchResolves(false);
+}
+
+// The gradient of a loss in one call matches its parts, with and without
+// update and the loss's own gradient
+// The tuned costs are the model's tracking cost, which only a loss that is not
+// frozen holds itself, and the loss's own terminal cost, which the model does
+// not hold
+void lossGradientMatchesParts(const bool frozen)
+{
+    std::shared_ptr<TrackingCost> tracking;
+    auto                          model  = trackingIntegrator(tracking);
+    const auto                    params = accurateParams(solvers::ssqp::ADMM);
+
+    solvers::sensitivity::loss tracking_loss(*model, frozen);
+    tracking_loss.addRunningCost(tracking);
+    const auto own = tracking_loss.addCost<TrackingCost>(kHorizon);
+    own->update_parameters(Eigen::Vector2d(1.0, -0.4));
+
+    solvers::ssqp        solver(*model, params);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    require(solver.solve(guess) == SUCCESS, "Solve state");
+
+    const std::vector<std::shared_ptr<model::stagewise::StageCost>> costs {
+        tracking,
+        own
+    };
+
+    // The full gradient in one call, which updates the sensitivity
+    ssqp_sensitivity sensitivity(solver);
+    VecX             full;
+    const double     value =
+      tracking_loss.gradient(sensitivity, costs, true, true, full);
+
+    require(value == tracking_loss.value(solver), "Value");
+    require(sensitivity.state() == SUCCESS, "Sensitivity state");
+
+    // The same gradient from its parts
+    ssqp_sensitivity::KKTVector seed(model->dims(), model->linear_dims());
+    ssqp_sensitivity::KKTVector adjoint(model->dims(), model->linear_dims());
+    tracking_loss.seed(solver, seed);
+    sensitivity.adjoint(seed, adjoint);
+
+    VecX through_solution(4), own_gradient(4), part;
+    for (uint i = 0; i < costs.size(); ++i)
+    {
+        sensitivity.costGradient(adjoint, *costs[i], part);
+        through_solution.segment(2 * i, 2) = part;
+        tracking_loss.directCostGradient(solver, *costs[i], part);
+        own_gradient.segment(2 * i, 2) = part;
+    }
+
+    // Only the model's cost moves the solution, and only the loss's own
+    // costs enter it directly
+    require(through_solution.segment(2, 2).isZero(0.0), "Own cost on model");
+    require(own_gradient.segment(0, 2).isZero(0.0) == frozen,
+            "Direct gradient of the model's cost");
+
+    requireClose(full,
+                 through_solution + own_gradient,
+                 "Full gradient",
+                 1e-12,
+                 1e-12);
+
+    // Without update it reads the sensitivity as it is, and without direct it
+    // leaves out the loss's own gradient
+    VecX without_direct;
+    tracking_loss.gradient(sensitivity, costs, false, false, without_direct);
+    requireClose(without_direct,
+                 through_solution,
+                 "Gradient without the loss's own",
+                 1e-12,
+                 1e-12);
+}
+
+void frozenLossGradientMatchesParts()
+{
+    lossGradientMatchesParts(true);
+}
+
+void liveLossGradientMatchesParts()
+{
+    lossGradientMatchesParts(false);
 }
 
 // A frozen loss keeps the costs it was given as they were, while a loss that
@@ -1519,6 +1666,9 @@ void addSensitivityTests(TestContainer &tests)
       std::make_shared<FunctionTest>("Sensitivity_AdjointMatchesResolves",
                                      adjointMatchesResolves));
     tests.addTest(
+      std::make_shared<FunctionTest>("Sensitivity_MPCSolverMatchesSolve",
+                                     mpcSolverGradientsMatchSolve));
+    tests.addTest(
       std::make_shared<FunctionTest>("Sensitivity_DuplicateRowsMakeKSingular",
                                      duplicateRowsMakeKSingular));
     tests.addTest(std::make_shared<FunctionTest>(
@@ -1527,6 +1677,12 @@ void addSensitivityTests(TestContainer &tests)
     tests.addTest(std::make_shared<FunctionTest>(
       "Sensitivity_Loss_LiveGradientsMatchResolves",
       liveLossGradientsMatchResolves));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_Loss_FrozenGradientMatchesParts",
+      frozenLossGradientMatchesParts));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_Loss_LiveGradientMatchesParts",
+      liveLossGradientMatchesParts));
     tests.addTest(std::make_shared<FunctionTest>(
       "Sensitivity_Loss_FollowsCostsOnlyWhenNotFrozen",
       lossFollowsCostsOnlyWhenNotFrozen));

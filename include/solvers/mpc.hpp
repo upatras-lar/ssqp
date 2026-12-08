@@ -83,6 +83,11 @@ class MPC
     // Feedback gain of the last step at stage k (see ssqp::feedbackGain)
     MatX feedbackGain(const uint k) const;
 
+    // The SSQP solver the steps use, which holds the state of the last step
+    // It is the same object for the lifetime of the helper, so a sensitivity
+    // of it reads each step after update is called
+    const ssqp &solver() const;
+
   protected:
     ssqp::Params          _ssqp_params;
     model::Model         &_model;

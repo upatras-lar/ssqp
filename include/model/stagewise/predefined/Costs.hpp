@@ -565,9 +565,11 @@ class FloatingBaseSquaredRotationErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *
  * Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its 
- * translation and its rotation as a quaternion (x, y, z, w), with the tangent 
- * step $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
- * 
+ * translation and its rotation as a quaternion (x, y, z, w), with the tangent
+ * step $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first. The tangent is in the
+ * frame of $T_d$, so the linear part of a parameter gradient is $R_d^\top$ times the gradient
+ * with respect to the translation in world coordinates
+ *
  * The parameter gradient product of the reference uses the Gauss-Newton
  * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */
@@ -937,9 +939,11 @@ class FrameSquaredRotationErrorCost : public PredefinedStageCost
  *    `model.nq()`)
  *
  * Parameters $\boldsymbol{\theta}$: the diagonal of $W$, then the desired pose $T_d$ as its translation
- * and its rotation as a quaternion (x, y, z, w), with the tangent step 
- * $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first
- * 
+ * and its rotation as a quaternion (x, y, z, w), with the tangent step
+ * $T_d \operatorname{Exp}(\boldsymbol{\delta})$, linear part first. The tangent is in the frame of $T_d$,
+ * so the linear part of a parameter gradient is $R_d^\top$ times the gradient with respect to the
+ * translation in world coordinates
+ *
  * The parameter gradient product of the reference uses the Gauss-Newton
  * approximation, like the Hessian, which drops the terms with the second derivative of the log
  */

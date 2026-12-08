@@ -41,7 +41,7 @@ nav = [
     { "SSQP Solver" = "concepts/solver.md" },
     { "QP Solvers" = "concepts/qp-solvers.md" },
     { "MPC" = "concepts/mpc.md" },
-    { "Parameter Search" = "concepts/parameter-search.md" },
+    { "Sensitivity" = "concepts/sensitivity.md" },
   ] },
   { "Examples" = [
     { "Overview" = "examples.md" },
@@ -56,6 +56,8 @@ nav = [
       { "Go2 Jump" = "examples/go2-jump.md" },
       { "Panda Circle (MPC)" = "examples/panda-circle-mpc.md" },
       { "Go2 Walking (MPC)" = "examples/go2-walking-mpc.md" },
+      { "Panda Via Point (Sensitivity)" = "examples/panda-via-point-sensitivity.md" },
+      { "Panda Reference Tuning (MPC)" = "examples/panda-reference-tuning-mpc.md" },
     ] },
   ] },
   { "Benchmarks" = [
@@ -103,7 +105,7 @@ nav = [
           { "predefined" = "cpp-reference/ssqp/model/terrain/predefined.md" },
         ] },
       ] },
-      { "param_search" = "cpp-reference/ssqp/param_search/index.md" },
+      { "param_search" = "cpp-reference/ssqp/param_search.md" },
       { "solvers" = [
         "cpp-reference/ssqp/solvers/index.md",
         { "sensitivity" = "cpp-reference/ssqp/solvers/sensitivity.md" },

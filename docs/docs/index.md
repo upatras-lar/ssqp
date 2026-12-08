@@ -63,6 +63,10 @@ build a Quadratic Program (QP), exploits the stagewise (banded) structure of tha
 uses the QP solution as an update step, governed by a line search. See [The SSQP Solver](concepts/solver.md) for
 details.
 
+A solution can also be differentiated: the [sensitivity](concepts/sensitivity.md) of a solve gives the gradient of a
+loss over the solution with respect to the initial state and the parameters of the costs, such as their weights and
+references, so the costs of a problem can be tuned by gradient descent.
+
 <div style="clear: both;"></div>
 
 ## Sample Results
@@ -91,8 +95,8 @@ More videos, including trajectory generation and simulated and real MPC, are in 
 - **[Installation](getting-started/installation.md)**: install SSQP with pip, or build it and its Python bindings from source
 - **[Quickstart](getting-started/quickstart.md)**: solve a minimal OCP with the Python API
 - **[FAQ](faq.md)**: frequently asked questions about basic usage and concepts
-- **[Concepts](concepts/model.md)**: the `Model`, costs, constraints, dynamics, solvers and MPC
-- **[Examples](examples.md)**: trajectory generation and MPC examples shipped with the repository
+- **[Concepts](concepts/model.md)**: the `Model`, costs, constraints, dynamics, solvers, MPC and sensitivity
+- **[Examples](examples.md)**: trajectory generation, MPC and cost tuning examples shipped with the repository
 - **[Python API Reference](reference/index.md)**: generated reference for the `ssqpy` bindings
 
 </div>
@@ -100,8 +104,8 @@ More videos, including trajectory generation and simulated and real MPC, are in 
 ## Repository layout
 
 * [`examples/`](https://github.com/upatras-lar/ssqp/tree/main/examples): examples using SSQP to construct and solve
-  OCPs for robotics tasks: offline trajectory generation, and real-time Model Predictive Control (MPC) both in
-  simulation and on real systems.
+  OCPs for robotics tasks: offline trajectory generation, real-time Model Predictive Control (MPC) both in
+  simulation and on real systems, and the tuning of costs with the sensitivity of the solution.
 * [`include/`](https://github.com/upatras-lar/ssqp/tree/main/include) and
   [`src/`](https://github.com/upatras-lar/ssqp/tree/main/src): the C++ header and source directories for the
   library.
