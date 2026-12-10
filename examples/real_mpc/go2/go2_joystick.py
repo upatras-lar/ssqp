@@ -156,6 +156,7 @@ class CustomGo2Controller:
         map_save=None,
         use_map=True,
         show_rate=False,
+        stick_gate=0.0,
     ):
         # Task to switch to once the robot is standing
         self.walk_task = walk_task
@@ -197,7 +198,7 @@ class CustomGo2Controller:
         self.cmd_lock = RLock()
 
         # Gamepad for the walks and the fallback button
-        self.joystick = Controller()
+        self.joystick = Controller(stick_gate)
 
         # Starting position
         self.start_pos = [0.0] * 12
@@ -994,7 +995,20 @@ def parse_args():
         "every few seconds",
     )
 
-    return parser.parse_args()
+    parser.add_argument(
+        "-g",
+        "--stick-gate",
+        type=float,
+        default=0.0,
+        help="Share of each stick's full deflection, from its center, that "
+        "commands nothing, against stick drift, from 0 to below 1 "
+        "(default: 0)",
+    )
+
+    args = parser.parse_args()
+    if not 0.0 <= args.stick_gate < 1.0:
+        parser.error("--stick-gate must be at least 0 and below 1")
+    return args
 
 
 if __name__ == "__main__":
@@ -1014,6 +1028,7 @@ if __name__ == "__main__":
         args.save,
         args.map,
         args.rate,
+        args.stick_gate,
     )
     custom.start()
 

@@ -1,9 +1,14 @@
 from inputs import get_gamepad
+import math
 import threading
 
 
 class Controller:
-    def __init__(self):
+    def __init__(self, stick_gate=0.0):
+        # Share of a stick's full deflection, from its center, that commands
+        # nothing, against stick drift. Past it the command grows from zero
+        # to its full value
+        self.stick_gate = stick_gate
         self.x = 128
         self.y = 128
         self.z = 128
@@ -27,9 +32,9 @@ class Controller:
         max_vel_side=0.75,
         max_vel_yaw=0.75,
     ):
-        vel_x = -(self.x - 128) / 128 * max_vel_side
-        vel_y = -(self.y - 128) / 128
-        vel_z = -(self.z - 128) / 128 * max_vel_yaw
+        vel_x = -self._deflection(self.x) * max_vel_side
+        vel_y = -self._deflection(self.y)
+        vel_z = -self._deflection(self.z) * max_vel_yaw
 
         if vel_y > 0.0:
             vel_y *= max_vel_front
@@ -37,6 +42,13 @@ class Controller:
             vel_y *= 2 / 3 * max_vel_back
 
         return [vel_y, vel_x, vel_z]
+
+    def _deflection(self, value):
+        # A stick axis's deflection from its center, between -1 and 1, with
+        # the stick gate applied
+        deflection = (value - 128) / 128
+        past = max(abs(deflection) - self.stick_gate, 0.0)
+        return math.copysign(past / (1.0 - self.stick_gate), deflection)
 
     def _monitor_controller(self):
         while True:
