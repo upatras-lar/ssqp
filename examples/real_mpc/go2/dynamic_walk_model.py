@@ -29,7 +29,7 @@ MAX_FOOT_FORCE = 200.0
 # Radius of the terrain patch around a foothold fit to the plane its friction
 # cone stands on, and how near an edge the patch's points can be
 CONTACT_PATCH = 0.04
-CONTACT_EDGE_GAP = 0.02
+CONTACT_EDGE_GAP = 0.05
 # Limit on the tilt of a foot's contact plane, under the friction angle so
 # that the foot's share of the weight stays inside its cone
 MAX_CONTACT_TILT = 0.3

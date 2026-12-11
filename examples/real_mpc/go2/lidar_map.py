@@ -17,7 +17,10 @@ import sys
 import time
 
 import numpy as np
-from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
+from unitree_sdk2py.core.channel import (
+    ChannelFactoryInitialize,
+    ChannelSubscriber,
+)
 from unitree_sdk2py.idl.sensor_msgs.msg.dds_ import PointCloud2_
 
 import elevation_map as em
@@ -41,13 +44,20 @@ class Viewer:
         n = em.MAP_CELLS
         i, j = np.meshgrid(np.arange(n - 1), np.arange(n - 1), indexing="ij")
         a = (i * n + j).ravel()
-        self.triangles = np.concatenate([np.c_[a, a + n, a + 1], np.c_[a + 1, a + n, a + n + 1]])
+        self.triangles = np.concatenate(
+            [np.c_[a, a + n, a + 1], np.c_[a + 1, a + n, a + n + 1]]
+        )
 
     def log(self, t, world, height, filled, x0, y0, history):
         rr = self.rr
         rr.set_time("time", timestamp=t)
         z = world[:, 2]
-        rr.log("world/points", rr.Points3D(world, radii=0.006, colors=self._colors(z, z.min(), z.max())))
+        rr.log(
+            "world/points",
+            rr.Points3D(
+                world, radii=0.006, colors=self._colors(z, z.min(), z.max())
+            ),
+        )
 
         n = em.MAP_CELLS
         xs = x0 + em.MAP_RESOLUTION * np.arange(n)
@@ -60,19 +70,34 @@ class Viewer:
         colors[~known] = [110, 110, 110]
         rr.log(
             "world/map",
-            rr.Mesh3D(vertex_positions=vertices, triangle_indices=self.triangles, vertex_colors=colors),
+            rr.Mesh3D(
+                vertex_positions=vertices,
+                triangle_indices=self.triangles,
+                vertex_colors=colors,
+            ),
         )
 
         rows, _ = history.rows(max(history.count - 1, 0))
         if len(rows):
             row = rows[-1]
             w, x, y, zq = row[4:8]
-            rr.log("world/base", rr.Transform3D(translation=row[1:4], quaternion=[x, y, zq, w]))
-            rr.log("world/base/body", rr.Boxes3D(half_sizes=[0.19, 0.047, 0.057], colors=[220, 220, 220]))
+            rr.log(
+                "world/base",
+                rr.Transform3D(translation=row[1:4], quaternion=[x, y, zq, w]),
+            )
+            rr.log(
+                "world/base/body",
+                rr.Boxes3D(
+                    half_sizes=[0.19, 0.047, 0.057], colors=[220, 220, 220]
+                ),
+            )
             legs = em.leg_points(row[8:20])[0]
             hips = em.HIP_POS
             strips = [np.vstack((hips[k], legs[k])) for k in range(4)]
-            rr.log("world/base/legs", rr.LineStrips3D(strips, radii=0.012, colors=[200, 200, 200]))
+            rr.log(
+                "world/base/legs",
+                rr.LineStrips3D(strips, radii=0.012, colors=[200, 200, 200]),
+            )
 
     def log_raw(self, t, points, offsets, rows, restarted):
         # The sweep as received, with its points in the sensor frame and
@@ -159,24 +184,31 @@ def run_mapper(interface, view=False, save=None):
                 new_rows.append(rows)
                 covered = (
                     history.count > 0
-                    and history.rows(history.count - 1)[0][-1, 0] >= times.max()
+                    and history.rows(history.count - 1)[0][-1, 0]
+                    >= times.max()
                 )
                 if covered or time.time() > times.max() + em.POSE_WAIT:
                     break
                 time.sleep(0.002)
             if viewer is not None:
                 viewer.log_raw(
-                    received, points, offsets, np.concatenate(new_rows), restarted
+                    received,
+                    points,
+                    offsets,
+                    np.concatenate(new_rows),
+                    restarted,
                 )
             world = mapper.add_sweep(points, times)
             if world is None:
                 continue
             height, _, x0, y0 = mapper.map.grid()
             known = height[~np.isnan(height)]
-            filled = em.fill_holes(height, np.median(known) if known.size else 0.0)
+            filled = em.fill_holes(
+                height, np.median(known) if known.size else 0.0
+            )
             filled = em.smooth(em.despeckle(filled))
-            filled = em.pin_to_feet(filled, mapper.stance_bottoms, x0, y0)
             edges = em.edge_distance(filled, em.unseen(height))
+            filled = em.pin_to_feet(filled, mapper.stance_bottoms, x0, y0)
             shared.write(filled, edges, x0, y0, received)
             if viewer is not None:
                 viewer.log(received, world, height, filled, x0, y0, history)
@@ -187,9 +219,13 @@ def run_mapper(interface, view=False, save=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Go2 elevation map from the L1 LIDAR")
+    parser = argparse.ArgumentParser(
+        description="Go2 elevation map from the L1 LIDAR"
+    )
     parser.add_argument("interface", help="network interface")
-    parser.add_argument("--view", action="store_true", help="show the map in a Rerun viewer")
+    parser.add_argument(
+        "--view", action="store_true", help="show the map in a Rerun viewer"
+    )
     parser.add_argument("--save", help="save the map to this Rerun .rrd file")
     args = parser.parse_args()
     run_mapper(args.interface, args.view, args.save)

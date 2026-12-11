@@ -125,7 +125,7 @@ CALF_RADIUS = 0.06
 # Points within FEET_CLEAR_RADIUS of a foot (horizontally) and more than
 # FEET_CLEAR_HEIGHT above its bottom are left out
 FEET_CLEAR_RADIUS = 0.15
-FEET_CLEAR_HEIGHT = 0.03
+FEET_CLEAR_HEIGHT = 0.015
 # Points within SWING_CLEAR_RADIUS of a front foot in the air (horizontally)
 # are left out as well, since the L1 puts the ground below it too high
 SWING_CLEAR_RADIUS = 0.12
