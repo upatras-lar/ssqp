@@ -198,7 +198,9 @@ with mujoco.viewer.launch_passive(mjmodel, mjdata) as viewer:
             model.inverseDynamics(
                 state[:nq],
                 state[nq:],
-                model.getFullAccelerationVector(state, u, model.getForces(0)),
+                model.getFullAccelerationVector(
+                    state, u, model.getStageForces(0)
+                ),
                 {"FL_foot": [u[nu : nu + 3]]},
             )
         )[6:]

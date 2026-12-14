@@ -30,13 +30,10 @@ class StageCost : public Function
     // Whether this cost is enabled
     virtual bool enabled() const;
 
-    // Set the forces and wrenches of the stage this cost is added to, in the
-    // order they appear in the controls
+    // Set the forces of the stage this cost is added to
     // Called by the model when it's finalized, once for every stage the cost
     // is added to; has no effect by default
-    virtual void set_stage_forces(
-      const std::vector<std::shared_ptr<Force>> &forces,
-      const std::vector<std::shared_ptr<Force>> &wrenches);
+    virtual void set_stage_forces(const StageForces &stage_forces);
 
     // A new copy of this cost, with the same parameters and stage forces,
     // that changes independently of it

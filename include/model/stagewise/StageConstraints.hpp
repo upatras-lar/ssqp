@@ -27,14 +27,21 @@ class StageConstraints : public Function
     // Whether this constraint is enabled
     virtual bool enabled() const;
 
-    // Number of external forces involved in the constraint (default 0)
+    // Number of external forces the model adds for the constraint when it is
+    // added to a stage (default 0)
     virtual uint required_forces() const;
 
     // Frame for i-th external force
     virtual std::string force_frame(const uint i) const;
 
-    // Set the model Forces associated with this constraint
-    virtual void set_forces(const std::vector<std::shared_ptr<Force>> &forces);
+    // Dimension of the i-th external force (default ForceDim::Linear)
+    virtual ForceDim force_dim(const uint i) const;
+
+    // Set the forces of the stage this constraint is added to
+    // Called by the model when it's finalized, once for every stage the
+    // constraint is added to, after its size is read, so the size must not
+    // depend on them; has no effect by default
+    virtual void set_stage_forces(const StageForces &stage_forces);
 
     // Get constraint lower bound
     virtual const VecX &lower_bound() const;

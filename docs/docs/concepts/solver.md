@@ -175,3 +175,9 @@ constructor) configure the selected one.
 `solver.write(filepath)` writes the current solution to a JSON file; `ssqpy.solvers.loadTrajectory(filepath)` reads
 one back as a pair of `FlatVec` state/control trajectories, useful for warm-starting later runs or for the
 [visualizer example](../examples.md).
+
+Each stage's controls are split by kind: `control` holds the joint controls, and `forces`, `wrenches` and `thrusts`
+hold the stage's [forces](model.md#contacts-and-forces), with their frames listed under the stage's properties
+(`ordered_force_frames`, `ordered_wrench_frames`, `ordered_thrust_frames`). For a model with a floating base, the state
+is split into `position`, `orientation`, `joint_configuration` and the velocities, and `base_control` holds the
+controls acting on the base, except in `ReducedInverseDynamics`, which has none.

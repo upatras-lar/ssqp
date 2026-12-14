@@ -179,20 +179,22 @@ struct Dimensions
 
 // The number of control-vector components a Force occupies
 // Linear: a pure point force (e.g. ground contact), no moment
-// Wrench: a full spatial force (linear + angular), e.g. rotor thrust plus
-// reaction/drag torque
+// Wrench: a full spatial force (linear + angular)
+// Thrust: a force along the frame's z axis with a reaction torque about it
+// proportional to the force, e.g. a rotor
 enum ForceDim
 {
     Linear = 3,
     Wrench = 6,
+    Thrust = 1,
 };
 
 // An external force on some frame
 struct Force
 {
     std::string frame;
-    // index of this force within its own dim's list for its stage (forces or
-    // wrenches, depending on this force's type)
+    // index of this force within its own dim's list for its stage (forces,
+    // wrenches or thrusts, depending on this force's type)
     uint     force_index;
     ForceDim dim    = Linear;
     bool     ignore = false;
@@ -200,9 +202,38 @@ struct Force
     // (avoids repeatedly resolving the frame name by linear search on every
     // dynamics evaluation)
     uint frame_id = 0;
+    // Thrust only: reaction torque about the frame's z axis per unit of
+    // thrust, signed by the rotor's spin direction
+    double torque_coeff = 0.0;
 
     Force() = default;
     Force(const std::string &frame, const uint force_index, const ForceDim dim);
+};
+
+// The external forces of a stage, one list per dimension, in the order they
+// appear in the controls: linear forces, then wrenches, then thrusts
+struct StageForces
+{
+    std::vector<std::shared_ptr<Force>> forces, wrenches, thrusts;
+
+    // Size of the force part of the controls
+    uint width() const;
+
+    // Whether the stage has no forces of any dimension
+    bool empty() const;
+
+    // Offset of the given force within the force part of the controls
+    uint offset(const Force &force) const;
+
+    // The list holding the forces of the given dimension
+    const std::vector<std::shared_ptr<Force>> &list(const ForceDim dim) const;
+    std::vector<std::shared_ptr<Force>>       &list(const ForceDim dim);
+
+    // Whether the given force is one of this stage's forces
+    bool contains(const std::shared_ptr<Force> &force) const;
+
+    bool operator==(const StageForces &other) const;
+    bool operator!=(const StageForces &other) const;
 };
 
 /** Integration Scheme
@@ -282,36 +313,44 @@ namespace presets
  *  - G1: Unitree G1 humanoid
  *  - Talos: Talos humanoid
  *  - DoublePendulum: Double pendulum
+ *  - Quadrotor: X layout quadrotor with frames rotor_0 to rotor_3
+ *  - AerialManipulator: Quadrotor carrying a 6-DOF arm
  */
 enum Preset
 {
-    None           = 0,
-    Go2            = 1,
-    A1             = 2,
-    Panda          = 3,
-    G1             = 4,
-    Talos          = 5,
-    DoublePendulum = 6,
+    None              = 0,
+    Go2               = 1,
+    A1                = 2,
+    Panda             = 3,
+    G1                = 4,
+    Talos             = 5,
+    DoublePendulum    = 6,
+    Quadrotor         = 7,
+    AerialManipulator = 8,
 };
 
 inline const std::unordered_map<Preset, std::string> Preset_to_str = {
-    {           Preset::None,           "None" },
-    {            Preset::Go2,            "Go2" },
-    {             Preset::A1,             "A1" },
-    {          Preset::Panda,          "Panda" },
-    {             Preset::G1,             "G1" },
-    {          Preset::Talos,          "Talos" },
-    { Preset::DoublePendulum, "DoublePendulum" }
+    {              Preset::None,              "None" },
+    {               Preset::Go2,               "Go2" },
+    {                Preset::A1,                "A1" },
+    {             Preset::Panda,             "Panda" },
+    {                Preset::G1,                "G1" },
+    {             Preset::Talos,             "Talos" },
+    {    Preset::DoublePendulum,    "DoublePendulum" },
+    {         Preset::Quadrotor,         "Quadrotor" },
+    { Preset::AerialManipulator, "AerialManipulator" }
 };
 
 inline const std::unordered_map<std::string, Preset> str_to_Preset = {
-    {           "None",           Preset::None },
-    {            "Go2",            Preset::Go2 },
-    {             "A1",             Preset::A1 },
-    {          "Panda",          Preset::Panda },
-    {             "G1",             Preset::G1 },
-    {          "Talos",          Preset::Talos },
-    { "DoublePendulum", Preset::DoublePendulum }
+    {              "None",              Preset::None },
+    {               "Go2",               Preset::Go2 },
+    {                "A1",                Preset::A1 },
+    {             "Panda",             Preset::Panda },
+    {                "G1",                Preset::G1 },
+    {             "Talos",             Preset::Talos },
+    {    "DoublePendulum",    Preset::DoublePendulum },
+    {         "Quadrotor",         Preset::Quadrotor },
+    { "AerialManipulator", Preset::AerialManipulator }
 };
 }
 

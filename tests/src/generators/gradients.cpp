@@ -1633,6 +1633,107 @@ std::shared_ptr<Test> get_wrench_dynamics_grad_test()
                                             1e-4);
 }
 
+namespace
+{
+// Aerial manipulator with a thrust on each rotor, spinning in alternate
+// directions, and a linear force and a wrench on the end effector, so the
+// thrusts come after both other kinds of forces in the controls
+std::shared_ptr<model::Model> thrust_model(const model::SolverMode sm)
+{
+    model::Model::Structure model_structure;
+    model_structure.urdf_path =
+      "examples/assets/urdf/aerial_manipulator/aerial_manipulator.urdf";
+    model_structure.free_flyer  = true;
+    model_structure.solver_mode = sm;
+    std::shared_ptr<model::Model> model =
+      std::make_shared<model::Model>(2, 0.01, model_structure);
+
+    setup_model(model);
+    model->addForce(0, "end_effector");
+    model->addWrench(0, "end_effector");
+    for (uint i = 0; i < 4; ++i)
+    {
+        model->addThrust(0,
+                         "rotor_" + std::to_string(i),
+                         i % 2 ? 0.0152 : -0.0152);
+    }
+    model->finalize();
+
+    return model;
+}
+
+std::string solver_mode_name(const model::SolverMode sm)
+{
+    switch (sm)
+    {
+    case model::SolverMode::ForwardDynamics:
+        return "Fwdyn";
+    case model::SolverMode::InverseDynamics:
+        return "Invdyn";
+    case model::SolverMode::ReducedInverseDynamics:
+        return "ReducedInvdyn";
+    default:
+        return "Kin";
+    }
+}
+}
+
+std::shared_ptr<Test> get_thrust_dynamics_grad_test(const model::SolverMode sm)
+{
+    return std::make_shared<FDGradDynamics>(solver_mode_name(sm) +
+                                              "ThrustDynamicsGradTest",
+                                            thrust_model(sm),
+                                            0,
+                                            100,
+                                            1e-4);
+}
+
+std::shared_ptr<Test> get_thrust_innate_constraint_grad_test(
+  const model::SolverMode sm)
+{
+    return std::make_shared<FDGradConstraints>(
+      solver_mode_name(sm) + "ThrustInnateConstraintGradTest",
+      thrust_model(sm),
+      0,
+      100,
+      1e-4);
+}
+
+// Bounds one of a linear force, a wrench and a thrust on the same stage
+std::shared_ptr<Test> get_force_bound_grad_test(const model::ForceDim dim)
+{
+    model::Model::Structure model_structure;
+    model_structure.ignore_innate_constraints = true;
+    model_structure.urdf_path  = "examples/assets/urdf/a1/a1.urdf";
+    model_structure.free_flyer = true;
+    std::shared_ptr<model::Model> model =
+      std::make_shared<model::Model>(2, 0.01, model_structure);
+    setup_model(model);
+
+    model->addForce(0, "FL_foot");
+    model->addWrench(0, "FR_foot");
+    model->addThrust(0, "RL_foot", 0.01);
+
+    const std::string frame = dim == model::ForceDim::Linear   ? "FL_foot"
+                              : dim == model::ForceDim::Wrench ? "FR_foot"
+                                                               : "RL_foot";
+    model
+      ->addConstraints<model::stagewise::predefined::constraints::ForceBound>(
+        0,
+        *model.get(),
+        frame,
+        dim,
+        VecX::Constant(dim, -1.0),
+        VecX::Constant(dim, 1.0));
+
+    model->finalize();
+
+    return std::make_shared<FDGradConstraints>(
+      "ForceBoundDim" + std::to_string(dim) + "GradTest",
+      model,
+      0);
+}
+
 std::shared_ptr<Test> get_squared_configuration_error_cost_grad_test()
 {
     model::Model::Structure model_structure;

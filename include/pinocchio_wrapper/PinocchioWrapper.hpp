@@ -27,9 +27,11 @@ struct DynamicsCache
     // Point the flags below hold results for
     VecX x, u;
     // The model owns the forces for as long as it has caches
-    std::vector<const model::Force *> forces, wrenches;
-    // Ignore flags of the forces, then of the wrenches
+    std::vector<const model::Force *> forces, wrenches, thrusts;
+    // Ignore flags of the forces, then of the wrenches, then of the thrusts
     std::vector<bool> ignored;
+    // Size of the force part of the controls
+    uint force_width = 0;
 
     // Results for the point
     bool joint_forces             = false;

@@ -15,10 +15,10 @@
 /benchmarks/solver_modes/trajgen/data/plots/*
 /benchmarks/solver_modes/trajgen/data/results/*
 /benchmarks/solver_modes/trajgen/data/parameters/*_hpipm_*.json
-/benchmarks/solver_modes/trajgen/pendubot_plots.py
 /benchmarks/solver_modes/mpc/data/*
 /benchmarks/solver/data/*
 /benchmarks/rerun_data/*
+/examples/trajgen/visualizer/output/*
 
 # Documentation
 /docs/site/*
@@ -35,13 +35,14 @@
 /examples/real_mpc/go2/unitree-sdk-venv/*
 /examples/cloud_pendulum/cloud-pendulum-venv/*
 /examples/trajgen/visualizer/viser-venv/*
-/examples/trajgen/visualizer/output/*
-/examples/trajgen/python/g1/g1_handstand.py
 /benchmarks/benchmark-venv/*
 
 # Scripts & examples
 /benchmarks/solver/ssqp/pendubot.cpp
 /benchmarks/solver/ssqp/panda.py
+/benchmarks/solver_modes/trajgen/pendubot_plots.py
+/examples/trajgen/python/g1/g1_handstand.py
+/examples/mujoco_mpc/tron2/*
 
 # Configuration & other files
 /VARIABLES.sh

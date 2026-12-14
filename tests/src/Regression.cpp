@@ -1010,8 +1010,7 @@ void costSeesForcesAddedLater()
     VecX u          = VecX::Zero(model.nu() + 3);
     u[u.size() - 1] = 60.0;
 
-    const VecX tau =
-      model.getActuatedTorqueVector(x, u, model.forces(0), model.wrenches(0));
+    const VecX tau = model.getActuatedTorqueVector(x, u, model.stageForces(0));
     VecX l;
     cost->evaluate(x, u, l);
     require(std::abs(l[0] - 0.5 * tau.squaredNorm()) < 1e-9 * tau.squaredNorm(),
@@ -1050,6 +1049,155 @@ void torqueCostRejectsDifferentStageForces()
     require(threw,
             "Finalizing must fail when a torque cost is shared by stages "
             "with different forces");
+}
+
+// Force constraints find their force among the stage's forces when the model
+// is finalized, either the one they were given or the single force of their
+// dimension on their frame, and read it from its place in the controls
+void forceConstraintsFindTheirForces()
+{
+    using namespace model::stagewise::predefined::constraints;
+    using model::ForceDim;
+    using model::stagewise::predefined::costs::SquaredJointVelocityCost;
+
+    const double inf = std::numeric_limits<double>::infinity();
+
+    model::Model::Structure structure;
+    structure.from_preset = model::presets::Preset::Go2;
+    structure.solver_mode = model::SolverMode::ReducedInverseDynamics;
+
+    {
+        model::Model model(1, 0.01, structure);
+        const uint   nu = model.nu();
+
+        model.addForce(0, "FL_foot");
+        model.addWrench(0, "FR_foot");
+        const std::shared_ptr<model::Force> thrust =
+          model.addThrust(0, "RL_foot", 0.01);
+        // Adds its own force, the second linear one
+        model.addConstraints<ContactConstraint>(0, model, "RR_foot");
+        // Shares the force already on FL_foot
+        auto contact = std::make_shared<ContactConstraint>(model,
+                                                           "FL_foot",
+                                                           0.6,
+                                                           inf,
+                                                           0.0,
+                                                           true,
+                                                           false);
+        model.addConstraints(0, contact);
+
+        // Each bound with the offset of its force after the joint controls
+        std::vector<std::pair<std::shared_ptr<ForceBound>, uint>> bounds;
+
+        auto bound_on =
+          [&](const std::string &frame, const ForceDim dim, const uint offset)
+        {
+            bounds.emplace_back(std::make_shared<ForceBound>(model,
+                                                             frame,
+                                                             dim,
+                                                             -VecX::Ones(dim),
+                                                             VecX::Ones(dim)),
+                                offset);
+        };
+        bound_on("FL_foot", ForceDim::Linear, 0);
+        bound_on("RR_foot", ForceDim::Linear, 3);
+        bound_on("FR_foot", ForceDim::Wrench, 6);
+        bounds.emplace_back(std::make_shared<ForceBound>(model,
+                                                         thrust,
+                                                         -VecX::Ones(1),
+                                                         VecX::Ones(1)),
+                            12);
+        for (const auto &[bound, offset] : bounds)
+        {
+            model.addConstraints(0, bound);
+        }
+        for (uint k = 0; k <= 1; ++k)
+        {
+            model.addCost<SquaredJointVelocityCost>(k, model, 1.0);
+        }
+        model.finalize();
+
+        require(model.stageForces(0).width() == 13,
+                "Two linear forces, a wrench and a thrust must take 13 "
+                "controls");
+
+        VecX x       = VecX::Zero(model.nq() + model.nv());
+        x[6]         = 1.0;
+        const VecX u = VecX::LinSpaced(nu + 13, 1.0, nu + 13);
+        VecX       c;
+        for (const auto &[bound, offset] : bounds)
+        {
+            bound->evaluate(x, u, c);
+            require(c == u.segment(nu + offset, c.size()),
+                    "A force bound must read its force at offset " +
+                      std::to_string(offset));
+        }
+
+        MatX dX, dU;
+        contact->gradient(x, u, dX, dU);
+        MatX outside = dU;
+        outside.middleCols(nu, 3).setZero();
+        require(!dU.middleCols(nu, 3).isZero() && outside.isZero(),
+                "A contact constraint must depend only on the force it shares");
+    }
+
+    auto finalize_throws = [&](const std::string &label, const auto &setup)
+    {
+        model::Model model(2, 0.01, structure);
+        setup(model);
+        for (uint k = 0; k <= 2; ++k)
+        {
+            model.addCost<SquaredJointVelocityCost>(k, model, 1.0);
+        }
+
+        bool threw = false;
+        try
+        {
+            model.finalize();
+        }
+        catch (const std::runtime_error &e)
+        {
+            threw =
+              std::string(e.what()).find("ForceBound") != std::string::npos;
+        }
+        require(threw, "Finalizing must fail when " + label);
+    };
+
+    finalize_throws("a force bound's frame has no force",
+                    [](model::Model &model)
+                    {
+                        model.addForce(0, "FL_foot");
+                        model.addConstraints<ForceBound>(0,
+                                                         model,
+                                                         "FL_foot",
+                                                         ForceDim::Wrench,
+                                                         -VecX::Ones(6),
+                                                         VecX::Ones(6));
+                    });
+    finalize_throws("a force bound's frame has several forces",
+                    [](model::Model &model)
+                    {
+                        model.addForce(0, "FL_foot");
+                        model.addForce(0, "FL_foot");
+                        model.addConstraints<ForceBound>(0,
+                                                         model,
+                                                         "FL_foot",
+                                                         ForceDim::Linear,
+                                                         -VecX::Ones(3),
+                                                         VecX::Ones(3));
+                    });
+    finalize_throws("a force bound's force belongs to another stage",
+                    [](model::Model &model)
+                    {
+                        const std::shared_ptr<model::Force> force =
+                          model.addForce(0, "FL_foot");
+                        model.addForce(1, "FL_foot");
+                        model.addConstraints<ForceBound>(1,
+                                                         model,
+                                                         force,
+                                                         -VecX::Ones(3),
+                                                         VecX::Ones(3));
+                    });
 }
 
 // Replacing a heightmap's grid must act as if the terrain had been built from
@@ -1338,6 +1486,232 @@ void wrenchRotatesFloatingBody()
             "orientation using only wrench torque (no joints, no linear "
             "forces); got " +
               std::to_string(angle_error) + " rad error");
+}
+
+// Writing a solver's trajectory to a file and loading it back must give the
+// same states and controls
+void requireTrajectoryRoundTrip(model::Model &model, const std::string &label)
+{
+    solvers::ssqp::Params params;
+    params.max_iter = 0;
+
+    solvers::ssqp        solver(model, params);
+    solvers::ssqp::Guess guess(model.dims(), model.linear_dims());
+    solver.reinitialize();
+    solver.solve(guess);
+
+    const std::string path =
+      (std::filesystem::temp_directory_path() / "ssqp_trajectory_test.json")
+        .string();
+    require(solver.write(path), label + ": the trajectory must be writable");
+    const auto [x, u] = solvers::loadTrajectory(path);
+    std::filesystem::remove(path);
+
+    const solvers::ssqp::Guess &written = solver.guess();
+    const uint                  H       = model.dims().horizon;
+    for (uint k = 0; k <= H; ++k)
+    {
+        require(x.stage(k) == written.x.stage(k),
+                label + ": state " + std::to_string(k) +
+                  " must load as written");
+    }
+    for (uint k = 0; k < H; ++k)
+    {
+        require(u.stage(k) == written.u.stage(k),
+                label + ": control " + std::to_string(k) +
+                  " must load as written");
+    }
+}
+
+// Trajectory files keep the states and controls of fixed and floating base
+// models, with continuous joints and with every kind of force
+void trajectoryFileRoundTrip(const model::SolverMode mode)
+{
+    using namespace model::stagewise::predefined::costs;
+
+    // URDF, whether it has a floating base, and the frame of its forces
+    const std::vector<std::tuple<std::string, bool, std::string>> robots = {
+        {                   "examples/assets/urdf/go2/go2.urdf",  true,    "FL_foot" },
+        {               "examples/assets/urdf/panda/panda.urdf", false, "panda_hand" },
+        { "examples/assets/urdf/cont_floater/cont_floater.urdf",  true,      "link1" }
+    };
+
+    std::mt19937 rng(3);
+
+    for (const auto &[urdf_path, free_flyer, frame] : robots)
+    {
+        if (!free_flyer && mode == model::SolverMode::ReducedInverseDynamics)
+        {
+            continue;
+        }
+
+        model::Model::Structure structure;
+        structure.urdf_path   = urdf_path;
+        structure.free_flyer  = free_flyer;
+        structure.solver_mode = mode;
+        model::Model model(2, 0.01, structure);
+
+        if (mode != model::SolverMode::Kinematics)
+        {
+            for (uint k = 0; k < 2; ++k)
+            {
+                model.addForce(k, frame);
+                model.addWrench(k, frame);
+                model.addThrust(k, frame, 0.01);
+            }
+        }
+
+        for (uint k = 0; k <= 2; ++k)
+        {
+            model.addCost<SquaredJointAngleCost>(k, model, 1.0);
+            if (k < 2) model.addCost<SquaredControlCost>(k, model, 1.0);
+        }
+
+        std::normal_distribution<double> normal;
+
+        auto random = [&](const uint size)
+        {
+            VecX v(size);
+            for (uint i = 0; i < size; ++i) v[i] = normal(rng);
+            return v;
+        };
+
+        const uint state_size = mode == model::SolverMode::Kinematics
+                                  ? model.nq()
+                                  : model.nq() + model.nv();
+        const uint width =
+          mode == model::SolverMode::Kinematics ? 0 : 3 + 6 + 1;
+
+        model::Model::Config config;
+        for (uint k = 0; k <= 2; ++k)
+        {
+            VecX x = random(state_size);
+            if (free_flyer) x.segment(3, 4).normalize();
+            config.init_states.push_back(x);
+        }
+        for (uint k = 0; k < 2; ++k)
+        {
+            VecX u = random(model.nu() + width);
+            // Forward dynamics never moves the base with its controls
+            if (free_flyer && mode == model::SolverMode::ForwardDynamics)
+            {
+                u.head(6).setZero();
+            }
+            config.init_controls.push_back(u);
+        }
+        model.finalize(config);
+
+        requireTrajectoryRoundTrip(model, urdf_path);
+    }
+}
+
+// Trajectory files of a model with custom dynamics keep its plain states
+void customTrajectoryFileRoundTrip()
+{
+    auto model = integratorProblem(3, 0.7);
+    requireTrajectoryRoundTrip(*model, "Integrator");
+}
+
+// A drone preset flies from hover at the origin to a point and stops there
+// level, driven by a bounded thrust on each of its four rotors, which have to
+// tilt the body to move it sideways
+void droneFliesToPoint(const model::presets::Preset      preset,
+                       const model::SolverMode           mode,
+                       const solvers::ssqp::QPSolverType backend)
+{
+    using namespace model::stagewise::predefined::costs;
+    using model::stagewise::predefined::constraints::ForceBound;
+
+    const uint   H          = 40;
+    const double dt         = 0.05;
+    const double max_thrust = 8.0;
+    const Vec3   target(1.0, 0.5, 0.5);
+
+    model::Model::Structure structure;
+    structure.from_preset = preset;
+    structure.solver_mode = mode;
+    auto model            = std::make_shared<model::Model>(H, dt, structure);
+
+    for (uint k = 0; k < H; ++k)
+    {
+        for (uint i = 0; i < 4; ++i)
+        {
+            // Rotors 0 and 2 spin counterclockwise
+            const std::shared_ptr<model::Force> thrust =
+              model->addThrust(k,
+                               "rotor_" + std::to_string(i),
+                               i % 2 ? 0.0152 : -0.0152);
+            model->addConstraints<ForceBound>(k,
+                                              *model,
+                                              thrust,
+                                              VecX::Zero(1),
+                                              VecX::Constant(1, max_thrust));
+        }
+        model->addCost<SquaredForceCost>(k, *model, 1e-2);
+        model->addCost<SquaredControlCost>(k, *model, 1e-3);
+        model->addCost<SquaredJointAngleCost>(k, *model, 0.1);
+        model->addCost<SquaredJointVelocityCost>(k, *model, 1e-2);
+        model->addCost<FloatingBaseSquaredVelocityErrorCost>(k,
+                                                             *model,
+                                                             Vec6::Zero(),
+                                                             0.1);
+    }
+
+    model->addCost<FloatingBaseSquaredPoseErrorCost>(H,
+                                                     *model,
+                                                     target,
+                                                     Mat3::Identity(),
+                                                     100.0);
+    model->addCost<FloatingBaseSquaredVelocityErrorCost>(H,
+                                                         *model,
+                                                         Vec6::Zero(),
+                                                         10.0);
+    model->addCost<SquaredJointVelocityCost>(H, *model, 10.0);
+
+    // Starts hovering, the thrusts carrying the weight, which is the vertical
+    // base force at rest
+    VecX init_state   = VecX::Zero(model->nq() + model->nv());
+    init_state[6]     = 1.0;
+    const VecX   zero = VecX::Zero(model->nv());
+    const double weight =
+      model->inverseDynamics(init_state.head(model->nq()), zero, zero)[2];
+    VecX init_control = VecX::Zero(model->nu() + 4);
+    init_control.tail(4).setConstant(weight / 4.0);
+
+    model::Model::Config config;
+    config.init_states   = { init_state };
+    config.init_controls = { init_control };
+    model->finalize(config);
+
+    solvers::ssqp::Params params;
+    params.qp_solver_type       = backend;
+    params.max_iter             = 100;
+    params.tolerance            = 1e-3;
+    params.constraint_tolerance = 1e-4;
+
+    solvers::ssqp        solver(*model, params);
+    solvers::ssqp::Guess guess(model->dims(), model->linear_dims());
+    solver.reinitialize();
+
+    const auto state = solver.solve(guess);
+    require(state == solvers::SUCCESS,
+            "SQP must converge for the drone flight (" +
+              solvers::to_string(state) + ")");
+
+    const VecX final_state = guess.x.stage(H);
+    require((final_state.head<3>() - target).norm() < 0.01,
+            "The drone must reach the target point");
+    require(final_state.tail(model->nv()).norm() < 0.01,
+            "The drone must come to rest at the target point");
+
+    for (uint k = 0; k < H; ++k)
+    {
+        const VecX thrusts = guess.u.stage(k).tail(4);
+        require((thrusts.array() >= -1e-4).all() &&
+                  (thrusts.array() <= max_thrust + 1e-4).all(),
+                "Thrusts must stay within their bounds at stage " +
+                  std::to_string(k));
+    }
 }
 
 // Swinging pendubot, whose nonlinear dynamics need several SQP iterations
@@ -1894,6 +2268,12 @@ void boxRowsMatchGradients(const model::SolverMode mode)
           one,
           ReferenceFrame::World);
         model.addConstraints<ContactConstraint>(0, model, "FL_foot");
+        model.addConstraints<ForceBound>(0,
+                                         model,
+                                         "FL_foot",
+                                         model::ForceDim::Linear,
+                                         -VecX::Ones(3),
+                                         VecX::Ones(3));
     }
 
     for (uint k = 0; k <= 1; ++k)
@@ -2253,10 +2633,7 @@ void dynamicsCachesMatchFreshModel(const model::SolverMode mode)
             m.constraints()[k]->gradient(x, u, dX, dU);
             break;
         case 4:
-            return m.getFullAccelerationVector(x,
-                                               u,
-                                               m.forces(k),
-                                               m.wrenches(k));
+            return m.getFullAccelerationVector(x, u, m.stageForces(k));
         case 5:
             return m.forwardKinematicsSE3(q, frame);
         case 6:
@@ -2281,14 +2658,13 @@ void dynamicsCachesMatchFreshModel(const model::SolverMode mode)
         case 11:
             return m.forwardDynamics(q, v, a, joint_forces);
         case 12:
-            return m.getActuatedTorqueVector(x, u, m.forces(k), m.wrenches(k));
+            return m.getActuatedTorqueVector(x, u, m.stageForces(k));
         default:
             m.getActuatedTorqueVectorDerivatives(x,
                                                  u,
                                                  dX,
                                                  dU,
-                                                 m.forces(k),
-                                                 m.wrenches(k));
+                                                 m.stageForces(k));
             break;
         }
 
@@ -2431,6 +2807,9 @@ void addRegressionTests(TestContainer &tests)
       "Regression_Cost_TorqueCostRejectsDifferentStageForces",
       torqueCostRejectsDifferentStageForces));
     tests.addTest(std::make_shared<FunctionTest>(
+      "Regression_ForceConstraints_FindTheirForces",
+      forceConstraintsFindTheirForces));
+    tests.addTest(std::make_shared<FunctionTest>(
       "Regression_HeightmapTerrain_SetHeightsMatchesNewTerrain",
       heightmapSetHeightsMatchesNewTerrain));
     tests.addTest(std::make_shared<FunctionTest>(
@@ -2448,6 +2827,52 @@ void addRegressionTests(TestContainer &tests)
     tests.addTest(
       std::make_shared<FunctionTest>("Regression_WrenchRotatesFloatingBody",
                                      wrenchRotatesFloatingBody));
+    for (const auto &[mode, suffix] :
+         { std::make_pair(model::SolverMode::Kinematics, "Kinematics"),
+           std::make_pair(model::SolverMode::ForwardDynamics, "Forward"),
+           std::make_pair(model::SolverMode::InverseDynamics, "Inverse"),
+           std::make_pair(model::SolverMode::ReducedInverseDynamics,
+                          "ReducedInverse") })
+    {
+        tests.addTest(std::make_shared<FunctionTest>(
+          std::string("Regression_TrajectoryFile_RoundTrip_") + suffix,
+          [mode = mode] { trajectoryFileRoundTrip(mode); }));
+    }
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Regression_TrajectoryFile_RoundTrip_Custom",
+      customTrajectoryFileRoundTrip));
+    // ADMM is left out, its inexact QPs stall the inverse dynamics flights
+    std::vector<solvers::ssqp::QPSolverType> drone_backends;
+#ifdef WITH_HPIPM
+    drone_backends.push_back(solvers::ssqp::HPIPM);
+#endif
+#ifdef WITH_PIQP
+    drone_backends.push_back(solvers::ssqp::PIQP);
+#endif
+    for (const auto backend : drone_backends)
+    {
+        for (const auto &[preset, preset_name] :
+             { std::make_pair(model::presets::Preset::Quadrotor, "Quadrotor"),
+               std::make_pair(model::presets::Preset::AerialManipulator,
+                              "AerialManipulator") })
+        {
+            for (const auto &[mode, mode_name] :
+                 { std::make_pair(model::SolverMode::ForwardDynamics,
+                                  "Forward"),
+                   std::make_pair(model::SolverMode::InverseDynamics,
+                                  "Inverse"),
+                   std::make_pair(model::SolverMode::ReducedInverseDynamics,
+                                  "ReducedInverse") })
+            {
+                tests.addTest(std::make_shared<FunctionTest>(
+                  std::string("Regression_DroneFliesToPoint_") + preset_name +
+                    "_" + mode_name + "_" +
+                    solvers::ssqp::QPSolverTypeName(backend),
+                  [preset = preset, mode = mode, backend]
+                  { droneFliesToPoint(preset, mode, backend); }));
+            }
+        }
+    }
     std::vector<solvers::ssqp::QPSolverType> backends { solvers::ssqp::ADMM };
 #ifdef WITH_HPIPM
     backends.push_back(solvers::ssqp::HPIPM);

@@ -80,14 +80,17 @@ target_compile_options(ssqp INTERFACE ${SSQP_ARCH_FLAG})
 # build a model without the caller supplying a urdf_path. Each preset only
 # regenerates when its own URDF (or the generator script) changes, not on
 # every configure.
-set(SSQP_PRESET_NAMES go2 a1 panda g1 talos double_pendulum)
+set(SSQP_PRESET_NAMES go2 a1 panda g1 talos double_pendulum quadrotor aerial_manipulator)
 set(SSQP_PRESET_URDFS ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/go2/go2.urdf
     ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/a1/a1.urdf
     ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/panda/panda.urdf
     ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/g1/g1_23dof.urdf
     ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/talos/talos.urdf
-    ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/double_pendulum/double_pendulum.urdf)
-set(SSQP_PRESET_SYMBOLS go2_urdf a1_urdf panda_urdf g1_urdf talos_urdf double_pendulum_urdf)
+    ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/double_pendulum/double_pendulum.urdf
+    ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/quadrotor/quadrotor.urdf
+    ${CMAKE_CURRENT_SOURCE_DIR}/examples/assets/urdf/aerial_manipulator/aerial_manipulator.urdf)
+set(SSQP_PRESET_SYMBOLS go2_urdf a1_urdf panda_urdf g1_urdf talos_urdf double_pendulum_urdf
+    quadrotor_urdf aerial_manipulator_urdf)
 
 list(LENGTH SSQP_PRESET_NAMES SSQP_PRESET_COUNT)
 math(EXPR SSQP_PRESET_LAST_INDEX "${SSQP_PRESET_COUNT} - 1")

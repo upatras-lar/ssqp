@@ -66,7 +66,9 @@ trajgen/
 │   ├── go2/                     Go2 (standing, jumps, gaits, ...)
 │   │   └── utils/               Helper for building quadruped gaits
 │   ├── g1/                      G1 humanoid
-│   └── talos/                   Talos humanoid
+│   ├── talos/                   Talos humanoid
+│   ├── tron2/                   Tron2 biped
+│   └── drone/                   Quadrotor and aerial manipulator
 ├── c++/
 │   ├── analytical/              Models with hand-written dynamics
 │   └── urdf/                    Models loaded from URDF files
@@ -345,6 +347,47 @@ Talos walks forward, and stands upright at the end.
 | `--foot-swing-steps` | Steps for each foot swing (default 40) |
 | `--final-standing-steps` | Steps to stand upright for at the end (default 20) |
 | `-o`, `--output` | Output JSON file |
+
+### Tron2
+
+#### `python/tron2/tron2_walk.py`
+
+The LimX Tron2, in its legged (sole foot) configuration, walks forward, with alternating foot swings. It loads its URDF, which has contact frames added at the corners of the soles. The legs have no ankle roll joints, so a flat foot cannot be placed under the body, and bounds keep the inner edges of the soles in a band on each side of the x axis, which stops the feet from crossing over or swinging out wide.
+
+| Parameter | Description |
+|---|---|
+| `-d`, `--distance` | Distance to walk along the x axis (default 4.0) |
+| `--foot-swing-steps` | Steps for each foot swing (default 15) |
+| `--standing-steps` | Steps to stand for at the start and the end (default 15) |
+| `-o`, `--output` | Output JSON file |
+| `-q`, `--qp-solver` | QP solver used at each SSQP iteration, `admm`, `hpipm` or `piqp` (default `hpipm`) |
+
+### Drones
+
+Both examples use a drone preset and add a thrust on each of its four rotors, bounded below by zero, with a reaction torque about the rotor axis signed by its spin direction. They run in any of the three dynamics modes. With `admm`, the inverse dynamics mode can stop at the iteration limit, while `hpipm` and `piqp` converge in all three.
+
+#### `python/drone/quadrotor_flight.py`
+
+The quadrotor flies from hover at the origin to a target point and stops there level. It can only push along its rotor axes, so it tilts to move sideways.
+
+| Parameter | Description |
+|---|---|
+| `-t`, `--target` | The point to fly to (default 1.0 0.5 0.5) |
+| `-m`, `--solver-mode` | `forward`, `inverse` or `reduced` inverse dynamics (default `reduced`) |
+| `-o`, `--output` | Output JSON file |
+| `-q`, `--qp-solver` | QP solver used at each SSQP iteration, `admm`, `hpipm` or `piqp` (default `piqp`) |
+
+#### `python/drone/aerial_manipulator_reach.py`
+
+A quadrotor carrying a 6-DOF arm flies to a hover point and reaches a target ahead of it with the end effector. The arm stretches out and the rotors balance its weight off the center.
+
+| Parameter | Description |
+|---|---|
+| `-b`, `--base-target` | The point to hover at (default 0.5 0.0 0.8) |
+| `-e`, `--ee-target` | The point to reach with the end effector (default 0.9 0.0 0.6) |
+| `-m`, `--solver-mode` | `forward`, `inverse` or `reduced` inverse dynamics (default `reduced`) |
+| `-o`, `--output` | Output JSON file |
+| `-q`, `--qp-solver` | QP solver used at each SSQP iteration, `admm`, `hpipm` or `piqp` (default `piqp`) |
 
 ## C++ examples
 

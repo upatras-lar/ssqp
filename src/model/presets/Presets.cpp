@@ -8,6 +8,8 @@
 #include "model/presets/g1_urdf.hpp"
 #include "model/presets/talos_urdf.hpp"
 #include "model/presets/double_pendulum_urdf.hpp"
+#include "model/presets/quadrotor_urdf.hpp"
+#include "model/presets/aerial_manipulator_urdf.hpp"
 
 namespace ssqp
 {
@@ -31,6 +33,10 @@ std::string_view urdf(Preset preset)
         return talos_urdf;
     case Preset::DoublePendulum:
         return double_pendulum_urdf;
+    case Preset::Quadrotor:
+        return quadrotor_urdf;
+    case Preset::AerialManipulator:
+        return aerial_manipulator_urdf;
     default:
         throw std::invalid_argument("No URDF available for the given preset");
     }
@@ -44,6 +50,8 @@ bool freeFlyer(Preset preset)
     case Preset::A1:
     case Preset::G1:
     case Preset::Talos:
+    case Preset::Quadrotor:
+    case Preset::AerialManipulator:
         return true;
     case Preset::Panda:
     case Preset::DoublePendulum:

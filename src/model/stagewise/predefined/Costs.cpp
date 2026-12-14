@@ -356,26 +356,23 @@ void SquaredIDTorqueCost::set_weight(const VecX &weight)
     _weight = weight;
 }
 
-void SquaredIDTorqueCost::set_stage_forces(
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches)
+void SquaredIDTorqueCost::set_stage_forces(const StageForces &stage_forces)
 {
-    if (_has_stage_forces && (forces != _forces || wrenches != _wrenches))
+    if (_has_stage_forces && stage_forces != _stage_forces)
     {
         throw std::runtime_error(
           "SquaredIDTorqueCost was added to stages with different forces; "
           "construct one per stage instead");
     }
 
-    _forces           = forces;
-    _wrenches         = wrenches;
+    _stage_forces     = stage_forces;
     _has_stage_forces = true;
 }
 
 void SquaredIDTorqueCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
                                         VecXRef out) const
 {
-    _model->getActuatedTorqueVector(x, u, _tau_scratch, _forces, _wrenches);
+    _model->getActuatedTorqueVector(x, u, _tau_scratch, _stage_forces);
 
     out[0] =
       0.5 * (_weight.array() * _tau_scratch.array()).matrix().squaredNorm();
@@ -386,7 +383,7 @@ void SquaredIDTorqueCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
 {
     // The torque weighted by the squared weights
     VecX &w_tau = _tau_scratch;
-    _model->getActuatedTorqueVector(x, u, w_tau, _forces, _wrenches);
+    _model->getActuatedTorqueVector(x, u, w_tau, _stage_forces);
     w_tau.array() *= _weight.array().square();
 
     MatX dtau_dx, dtau_du;
@@ -394,8 +391,7 @@ void SquaredIDTorqueCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
                                                u,
                                                dtau_dx,
                                                dtau_du,
-                                               _forces,
-                                               _wrenches);
+                                               _stage_forces);
 
     dx += dtau_dx.transpose() * w_tau;
     du += dtau_du.transpose() * w_tau;
@@ -409,8 +405,7 @@ void SquaredIDTorqueCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
                                                u,
                                                dtau_dx,
                                                dtau_du,
-                                               _forces,
-                                               _wrenches);
+                                               _stage_forces);
 
     MatX W2 = _weight.array().square().matrix().asDiagonal();
 
@@ -425,8 +420,7 @@ void SquaredIDTorqueCost::add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
                                                u,
                                                dtau_dx,
                                                dtau_du,
-                                               _forces,
-                                               _wrenches);
+                                               _stage_forces);
 
     MatX W2 = _weight.array().square().matrix().asDiagonal();
 
@@ -441,8 +435,7 @@ void SquaredIDTorqueCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
                                                u,
                                                dtau_dx,
                                                dtau_du,
-                                               _forces,
-                                               _wrenches);
+                                               _stage_forces);
 
     Huu += dtau_du.transpose() *
            _weight.array().square().matrix().asDiagonal() * dtau_du;

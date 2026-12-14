@@ -176,6 +176,76 @@ class JointControlConstraint : public PredefinedStageConstraints
     const uint _nv, _nu;
 };
 
+/** Predefined force bound constraint
+ *
+ * Creates a bound on the components of one of the model's forces, of any
+ * dimension (linear force, wrench or thrust):
+ * $\boldsymbol{f}_l \leq \boldsymbol{f} \leq \boldsymbol{f}_u$
+ *
+ * where:
+ *  - $\boldsymbol{f}_l$, $\boldsymbol{f}_u$: Lower and upper bound vectors,
+ *    one entry per component of the force
+ *  - $\boldsymbol{f}$: The force's part of the control vector, expressed in
+ *    the force's frame
+ *
+ * The force is either given, or found by its frame and dimension among the
+ * forces of the stage the constraint is added to. Given a frame, the stage
+ * must already have exactly one force of that dimension on it, unless
+ * `add_force` is set, in which case the model adds a new force for the bound
+ * when the constraint is added to a stage (a thrust added this way has no
+ * reaction torque)
+ */
+class ForceBound : public PredefinedStageConstraints
+{
+  public:
+    ForceBound(const Model &model, const std::string &frame, const ForceDim dim,
+               const VecX &lb, const VecX &ub, const bool add_force = false,
+               const std::string &name = "");
+    ForceBound(const Model &model, const std::shared_ptr<Force> &force,
+               const VecX &lb, const VecX &ub, const std::string &name = "");
+    void set_lower_bound(const VecX &lb);
+    void set_upper_bound(const VecX &ub);
+
+    // Number of forces the model adds for this constraint: 1 if the force is
+    // added for it, otherwise 0
+    uint required_forces() const override;
+
+    // Name of the frame the force is on
+    std::string force_frame(const uint i) const override;
+
+    // Dimension of the force
+    ForceDim force_dim(const uint i) const override;
+
+    // Finds the force among the stage's forces
+    // Throws if it is missing, if the frame has several forces of its
+    // dimension, or if another stage already gave the constraint a different
+    // force
+    void set_stage_forces(const StageForces &stage_forces) override;
+
+    uint output_size() const override;
+
+    const VecX &lower_bound() const override;
+    const VecX &upper_bound() const override;
+
+    void box_rows(std::vector<BoxRow> &out) const override;
+
+    void evaluate_into(ConstVecXRef x, ConstVecXRef u,
+                       VecXRef out) const override;
+    void add_gradient(ConstVecXRef x, ConstVecXRef u, MatXRef dX,
+                      MatXRef dU) const override;
+
+  protected:
+    const std::string      _frame;
+    const ForceDim         _dim;
+    std::shared_ptr<Force> _force;
+    bool                   _add_force;
+    VecX                   _lb, _ub;
+    const uint             _nu;
+    // Index of the force's first component in the controls, known once the
+    // stage forces are
+    uint _index = 0;
+};
+
 /** Floating base position bound constraint
  *
  * Creates a linear bound constraint on the position of the floating base:
@@ -813,18 +883,23 @@ class CenterOfMassBound : public PredefinedStageConstraints
  *  - $p_z$ is the $z-$component of the translation of the frame the contact is on
  *  - $h_z$ is the height of the terrain at point $(p_x, p_y)$
  *  - $\boldsymbol{v}_f$ is the linear velocity of the frame the contact is on
- * Note that when manually adding this contact constraint to a model, an 
- * external force must be added to the model and the appropriate methods must 
- * be called to correctly assign that force to this constraint. To avoid this,
- * simply use the `Model`'s `addConstraints` function, instantiated with the
- * template type `ContactConstraint`. In that case, adding and assigning of the
- * force will be handled automatically.
+ * The contact force is either given, or found by its frame among the linear
+ * forces of the stage the constraint is added to. Given a frame, the model
+ * adds a new linear force for the contact when the constraint is added to a
+ * stage, unless `add_force` is false, in which case the stage must already
+ * have exactly one linear force on that frame
  */
 class ContactConstraint : public PredefinedStageConstraints
 {
   public:
     ContactConstraint(
       const Model &model, const std::string &frame, const double mu = 0.6,
+      const double max_normal_force = std::numeric_limits<double>::infinity(),
+      const double eq_tol = 0.0, const bool no_slip = true,
+      const bool add_force = true, const std::string &name = "");
+    ContactConstraint(
+      const Model &model, const std::shared_ptr<Force> &force,
+      const double mu               = 0.6,
       const double max_normal_force = std::numeric_limits<double>::infinity(),
       const double eq_tol = 0.0, const bool no_slip = true,
       const std::string &name = "");
@@ -841,16 +916,17 @@ class ContactConstraint : public PredefinedStageConstraints
 
     uint output_size() const override;
 
-    // Required number of forces for this constraint
-    // Used for automatic adding of forces by `addConstraints`
-    // Each contact constraint requires 1 force
+    // Number of forces the model adds for this constraint: 1 if the force is
+    // added for it, otherwise 0
     uint required_forces() const override;
 
     // Name of the frame the contact force is on
     std::string force_frame(const uint i) const override;
 
-    // Used to set the required force for this contact constraint
-    void set_forces(const std::vector<std::shared_ptr<Force>> &forces) override;
+    // Finds the contact force among the stage's forces
+    // Throws if it is missing, if the frame has several linear forces, or if
+    // another stage already gave the constraint a different force
+    void set_stage_forces(const StageForces &stage_forces) override;
 
     const VecX &lower_bound() const override;
     const VecX &upper_bound() const override;
@@ -868,6 +944,10 @@ class ContactConstraint : public PredefinedStageConstraints
     const std::string                 _frame;
     const uint                        _frame_id;
     std::shared_ptr<Force>            _force;
+    bool                              _add_force;
+    // Index of the contact force in the controls, known once the stage
+    // forces are
+    uint                              _index = 0;
     double                            _mu;
     double                            _max_normal_force;
     double                            _eq_tol;

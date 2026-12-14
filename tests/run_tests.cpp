@@ -254,6 +254,22 @@ int main(int argc, char **argv)
     tests.addTest(ssqp::tests::generators::get_squared_wrench_cost_grad_test());
     tests.addTest(ssqp::tests::generators::get_wrench_dynamics_grad_test());
 
+    for (const auto &sm : sms)
+    {
+        if (sm == ssqp::model::SolverMode::Kinematics) continue;
+        tests.addTest(
+          ssqp::tests::generators::get_thrust_dynamics_grad_test(sm));
+        tests.addTest(
+          ssqp::tests::generators::get_thrust_innate_constraint_grad_test(sm));
+    }
+
+    for (const auto dim : { ssqp::model::ForceDim::Linear,
+                            ssqp::model::ForceDim::Wrench,
+                            ssqp::model::ForceDim::Thrust })
+    {
+        tests.addTest(ssqp::tests::generators::get_force_bound_grad_test(dim));
+    }
+
     tests.addTest(ssqp::tests::generators::
                     get_squared_configuration_error_cost_grad_test());
 

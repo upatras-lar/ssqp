@@ -43,16 +43,6 @@ std::shared_ptr<stagewise::StageConstraints> Model::addConstraints(
     std::shared_ptr<stagewise::StageConstraints> constraints =
       std::make_shared<C>(std::forward<Args>(args)...);
 
-    uint nf = constraints->required_forces();
-
-    std::vector<std::shared_ptr<Force>> forces(nf);
-    for (uint i = 0; i < nf; ++i)
-    {
-        forces[i] = addForce(k, constraints->force_frame(i));
-    }
-
-    constraints->set_forces(forces);
-
     addConstraints(k, constraints);
 
     return constraints;
@@ -114,7 +104,7 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
             ConstVecXRef v = x.tail(ctx->nv);
 
             DynamicsCache &cache =
-              _dynamicsCache(x, u, ctx->force_data, ctx->wrench_data);
+              _dynamicsCache(x, u, ctx->stage_forces);
             _ensureAcceleration<FloatingBase, WithForces, SM>(cache);
             const VecX &ddq  = cache.ddq;
             VecX       &step = cache.step;
@@ -157,7 +147,7 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
                            SM == SolverMode::ReducedInverseDynamics)
         {
             DynamicsCache &cache =
-              _dynamicsCache(x, u, ctx->force_data, ctx->wrench_data);
+              _dynamicsCache(x, u, ctx->stage_forces);
 
             ConstVecXRef v = x.tail(ctx->nv);
 
@@ -727,7 +717,7 @@ Model::_makeStageIDTorqueConstraints(
       [this, ctx](ConstVecXRef x, ConstVecXRef u, VecXRef c)
     {
         DynamicsCache &cache =
-          _dynamicsCache(x, u, ctx->force_data, ctx->wrench_data);
+          _dynamicsCache(x, u, ctx->stage_forces);
         _ensureTorque<FloatingBase, WithForces, SM>(cache);
 
         const VecX &tau = cache.tau;
@@ -755,7 +745,7 @@ Model::_makeStageIDTorqueConstraints(
       [this, ctx](ConstVecXRef x, ConstVecXRef u, MatXRef dX, MatXRef dU)
     {
         DynamicsCache &cache =
-          _dynamicsCache(x, u, ctx->force_data, ctx->wrench_data);
+          _dynamicsCache(x, u, ctx->stage_forces);
 
         if constexpr (SM == SolverMode::ReducedInverseDynamics)
         {
@@ -1147,10 +1137,9 @@ void Model::_calculateReducedInverseFullAccelerationDerivatives(
         _ensureForceJacobian(cache);
     }
 
-    const uint nv = _dims.nv;
-    const uint nu = _dims.nu;
-    const uint force_width =
-      3 * cache.forces.size() + 6 * cache.wrenches.size();
+    const uint nv          = _dims.nv;
+    const uint nu          = _dims.nu;
+    const uint force_width = cache.force_width;
 
     const std::vector<uint> &actuated_joints   = _actuated_joints;
     const std::vector<uint> &unactuated_joints = _unactuated_joints;
@@ -1298,14 +1287,12 @@ void Model::_calculateReducedInverseFullAccelerationDerivatives(
 
 template<bool FloatingBase, bool WithForces>
 void Model::_getActuatedTorqueVectorReducedDerivatives(
-  ConstVecXRef x, ConstVecXRef u,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches, MatX &dtau_dx,
-  MatX &dtau_du) const
+  ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces,
+  MatX &dtau_dx, MatX &dtau_du) const
 {
-    const uint force_width = 3 * forces.size() + 6 * wrenches.size();
+    const uint force_width = stage_forces.width();
 
-    DynamicsCache &cache = _dynamicsCache(x, u, forces, wrenches);
+    DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
     _ensureAccelerationDerivatives<FloatingBase,
                                    WithForces,
                                    SolverMode::ReducedInverseDynamics>(cache);

@@ -57,13 +57,11 @@ bool MergedStageCost::enabled() const
                        { return cost->enabled(); });
 }
 
-void MergedStageCost::set_stage_forces(
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches)
+void MergedStageCost::set_stage_forces(const StageForces &stage_forces)
 {
     for (const std::shared_ptr<StageCost> &cost : _costs)
     {
-        cost->set_stage_forces(forces, wrenches);
+        cost->set_stage_forces(stage_forces);
     }
 }
 
@@ -234,6 +232,14 @@ void MergedStageConstraints::set_enabled(const bool enabled)
     throw std::runtime_error("Cannot set the enabled state of merged "
                              "constraints; set it on the constraints they "
                              "were built from instead");
+}
+
+void MergedStageConstraints::set_stage_forces(const StageForces &stage_forces)
+{
+    for (const std::shared_ptr<StageConstraints> &constraints : _constraints)
+    {
+        constraints->set_stage_forces(stage_forces);
+    }
 }
 
 bool MergedStageConstraints::enabled() const

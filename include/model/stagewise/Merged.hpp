@@ -38,9 +38,7 @@ class MergedStageCost : public StageCost
     bool enabled() const override;
 
     // Passes the stage forces on to every summed cost
-    void set_stage_forces(
-      const std::vector<std::shared_ptr<Force>> &forces,
-      const std::vector<std::shared_ptr<Force>> &wrenches) override;
+    void set_stage_forces(const StageForces &stage_forces) override;
 
     void evaluate(ConstVecXRef x, ConstVecXRef u, VecX &out) const override;
     void evaluate_into(ConstVecXRef x, ConstVecXRef u,
@@ -99,6 +97,9 @@ class MergedStageConstraints : public StageConstraints
     // it on those instead
     void set_enabled(const bool enabled) override;
     bool enabled() const override;
+
+    // Passes the stage forces on to every stacked constraint
+    void set_stage_forces(const StageForces &stage_forces) override;
 
     uint output_size() const override;
     uint constraint_diff_size() const override;

@@ -575,6 +575,61 @@ void bind_Constraints(nb::module_ &m)
            nb::arg("upper_bound"),
            "Sets the upper bound.");
 
+    nb::class_<ForceBound, StageConstraints>(m, "ForceBound", R"doc(
+        Predefined force bound constraint
+
+        Creates a bound on the components of one of the model's forces, of any
+        dimension (linear force, wrench or thrust):
+        $\boldsymbol{f}_l \leq \boldsymbol{f} \leq \boldsymbol{f}_u$
+
+        where:
+         - $\boldsymbol{f}_l$, $\boldsymbol{f}_u$: Lower and upper bound vectors,
+           one entry per component of the force
+         - $\boldsymbol{f}$: The force's part of the control vector, expressed
+           in the force's frame
+
+        The force is either given, or found by its frame and dimension among
+        the forces of the stage the constraint is added to. Given a frame, the
+        stage must already have exactly one force of that dimension on it,
+        unless `add_force` is set, in which case the model adds a new force for
+        the bound when the constraint is added to a stage (a thrust added this
+        way has no reaction torque)
+           )doc")
+      .def(nb::init<const Model &,
+                    const std::string &,
+                    const ForceDim,
+                    const VecX &,
+                    const VecX &,
+                    const bool,
+                    const std::string &>(),
+           nb::call_policy<keep_model>(),
+           nb::arg("model"),
+           nb::arg("frame"),
+           nb::arg("dim"),
+           nb::arg("lb"),
+           nb::arg("ub"),
+           nb::arg("add_force") = false,
+           nb::arg("name")      = "")
+      .def(nb::init<const Model &,
+                    const std::shared_ptr<Force> &,
+                    const VecX &,
+                    const VecX &,
+                    const std::string &>(),
+           nb::call_policy<keep_model>(),
+           nb::arg("model"),
+           nb::arg("force"),
+           nb::arg("lb"),
+           nb::arg("ub"),
+           nb::arg("name") = "")
+      .def("set_lower_bound",
+           &ForceBound::set_lower_bound,
+           nb::arg("lower_bound"),
+           "Sets the lower bound.")
+      .def("set_upper_bound",
+           &ForceBound::set_upper_bound,
+           nb::arg("upper_bound"),
+           "Sets the upper bound.");
+
     nb::class_<FloatingBaseTranslationBound, StageConstraints>(
       m,
       "FloatingBaseTranslationBound",

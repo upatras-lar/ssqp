@@ -347,16 +347,26 @@ class Model
     std::shared_ptr<Force> addForce(const uint k, const std::string &frame);
 
     // Same as addForce, but the added force is a full spatial wrench
-    // (ForceDim::Wrench): a linear force plus a moment/torque, e.g. rotor
-    // thrust plus reaction/drag torque
+    // (ForceDim::Wrench): a linear force plus a moment/torque
     // Returns the newly created force
     std::shared_ptr<Force> addWrench(const uint k, const std::string &frame);
+
+    // Same as addForce, but the added force is a single thrust
+    // (ForceDim::Thrust) along the frame's z axis, e.g. a rotor
+    // The thrust also applies `torque_coeff` times itself as a torque about
+    // the same axis, with the sign of the rotor's reaction torque
+    // Returns the newly created force
+    std::shared_ptr<Force> addThrust(const uint k, const std::string &frame,
+                                     const double torque_coeff = 0.0);
 
     // Returns the number of linear forces added for a given stage
     uint nforces(const uint k) const;
 
     // Returns the number of wrenches added for a given stage
     uint nwrenches(const uint k) const;
+
+    // Returns the number of thrusts added for a given stage
+    uint nthrusts(const uint k) const;
 
     // Linear forces added for a given stage, in the order they appear in the
     // controls
@@ -366,11 +376,22 @@ class Model
     // controls after the linear forces
     const std::vector<std::shared_ptr<Force>> &wrenches(const uint k) const;
 
+    // Thrusts added for a given stage, in the order they appear in the
+    // controls after the wrenches
+    const std::vector<std::shared_ptr<Force>> &thrusts(const uint k) const;
+
+    // Every force added for a given stage, as the dynamics queries below take
+    // them
+    const StageForces &stageForces(const uint k) const;
+
     // Vector containing frame names, ordered 1-1 with forces for stage k
     std::vector<std::string> orderedForceFrames(const uint k) const;
 
     // Vector containing frame names, ordered 1-1 with wrenches for stage k
     std::vector<std::string> orderedWrenchFrames(const uint k) const;
+
+    // Vector containing frame names, ordered 1-1 with thrusts for stage k
+    std::vector<std::string> orderedThrustFrames(const uint k) const;
 
     // Whether the model has a frame with the given name
     bool hasFrame(const std::string &frame) const;
@@ -619,26 +640,19 @@ class Model
      * Input:
      *  - `x`: The model state
      *  - `u`: The model controls
-     *  - `forces`: The linear forces the force part of `u` refers to, in
-     *     order (see forces); only used in ReducedInverseDynamics mode
-     *  - `wrenches`: The wrenches the force part of `u` refers to, after the
-     *     linear forces (see wrenches); only used in ReducedInverseDynamics
-     *     mode
+     *  - `stage_forces`: The forces the force part of `u` refers to (see
+     *     stageForces); only used in ReducedInverseDynamics mode
      *
      * Note: For InverseDynamics mode, this function is trivial, since it only
      * returns the non-force part of the control vector
      * Note: XML-based function
      */
-    VecX getFullAccelerationVector(
-      ConstVecXRef x, ConstVecXRef u,
-      const std::vector<std::shared_ptr<Force>> &forces   = {},
-      const std::vector<std::shared_ptr<Force>> &wrenches = {}) const;
+    VecX getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u,
+                                   const StageForces &stage_forces = {}) const;
 
     // Output-buffer version of the above; `a` must already be sized (nv)
-    void getFullAccelerationVector(
-      ConstVecXRef x, ConstVecXRef u, VecXRef a,
-      const std::vector<std::shared_ptr<Force>> &forces   = {},
-      const std::vector<std::shared_ptr<Force>> &wrenches = {}) const;
+    void getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
+                                   const StageForces &stage_forces = {}) const;
 
     /** Returns the actuated-joint torque vector implied by the inverse
      * dynamics computation for the given state and controls, accounting for
@@ -654,25 +668,19 @@ class Model
      * Input:
      *  - `x`: The model state
      *  - `u`: The model controls
-     *  - `forces`: The linear forces the force part of `u` refers to, in
-     *     order (see forces)
-     *  - `wrenches`: The wrenches the force part of `u` refers to, after the
-     *     linear forces (see wrenches)
+     *  - `stage_forces`: The forces the force part of `u` refers to (see
+     *     stageForces)
      *
      * Note: XML-based function
      * Note: Assumes the model is in InverseDynamics or ReducedInverseDynamics
      *   mode
      */
-    VecX getActuatedTorqueVector(
-      ConstVecXRef x, ConstVecXRef u,
-      const std::vector<std::shared_ptr<Force>> &forces   = {},
-      const std::vector<std::shared_ptr<Force>> &wrenches = {}) const;
+    VecX getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u,
+                                 const StageForces &stage_forces = {}) const;
 
     // Output-buffer version of the above; `tau` must already be sized (nu)
-    void getActuatedTorqueVector(
-      ConstVecXRef x, ConstVecXRef u, VecXRef tau,
-      const std::vector<std::shared_ptr<Force>> &forces   = {},
-      const std::vector<std::shared_ptr<Force>> &wrenches = {}) const;
+    void getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u, VecXRef tau,
+                                 const StageForces &stage_forces = {}) const;
 
     /** Derivatives of getActuatedTorqueVector with respect to the state (x)
      * and controls (u)
@@ -683,8 +691,7 @@ class Model
      */
     void getActuatedTorqueVectorDerivatives(
       ConstVecXRef x, ConstVecXRef u, MatX &dtau_dx, MatX &dtau_du,
-      const std::vector<std::shared_ptr<Force>> &forces   = {},
-      const std::vector<std::shared_ptr<Force>> &wrenches = {}) const;
+      const StageForces &stage_forces = {}) const;
 
     VecX randomState(const uint stage) const;
     VecX randomControls(const uint stage) const;
@@ -724,8 +731,7 @@ class Model
     DynamicsContainer                                 _dynamics;
     ConstraintsContainer                              _constraints;
     std::vector<std::shared_ptr<stagewise::Function>> _functions;
-    std::vector<std::vector<std::shared_ptr<Force>>>  _forces;
-    std::vector<std::vector<std::shared_ptr<Force>>>  _wrenches;
+    std::vector<StageForces>                          _stage_forces;
 
     // Optional custom properties for non-XML models
     bool             _has_custom_properties = false;
@@ -733,23 +739,20 @@ class Model
 
     // Helper functions
 
-    // Shared implementation of addForce/addWrench: pushes a new Force of the
-    // given dimension onto _forces[k] (Linear) or _wrenches[k] (Wrench)
+    // Shared implementation of addForce/addWrench/addThrust: pushes a new
+    // Force of the given dimension onto the matching list of _stage_forces[k]
     std::shared_ptr<Force> _addForce(const uint k, const std::string &frame,
                                      const ForceDim dim);
-
-    // Total control-vector width occupied by stage k's forces and wrenches,
-    // i.e. `3 * nforces(k) + 6 * nwrenches(k)`
-    uint _forceControlWidth(const uint k) const;
 
     /** Calculates joint forces given an external force vector
      * Forces are expressed in their frames, so the joint forces don't depend
      * on the configuration
      * Input:
      *  - `f`: Stacked vector of external forces (the force part of the
-     *    control vector): linear forces first, then wrenches
+     *    control vector): linear forces first, then wrenches, then thrusts
      *  - `force_data`: Vector of data about each linear force in `f`
      *  - `wrench_data`: Vector of data about each wrench in `f`
+     *  - `thrust_data`: Vector of data about each thrust in `f`
      *
      * Output:
      *  - `joint_forces`: A vector of 6D forces, one for each of the model's
@@ -758,6 +761,7 @@ class Model
     void _calculateJointForces(ConstVecXRef                      f,
                                const std::vector<const Force *> &force_data,
                                const std::vector<const Force *> &wrench_data,
+                               const std::vector<const Force *> &thrust_data,
                                std::vector<Vec6> &joint_forces) const;
 
     /** Calculates joint forces and total force jacobian given a configuration
@@ -768,29 +772,28 @@ class Model
      *
      * Output:
      *  - `joint_forces`: Same as in _calculateJointForces
-     *  - `Jf_full`: The full force jacobian; must already be sized
-     *     (`3 * force_data.size() + 6 * wrench_data.size()` x `_dims.nv`)
+     *  - `Jf_full`: The full force jacobian; must already be sized (the force
+     *     part of the controls x `_dims.nv`)
      *  - `frame_jac`: Scratch for the force frames' Jacobians
      */
     void _calculateJointForcesAndJacobian(
       ConstVecXRef q, ConstVecXRef f,
       const std::vector<const Force *> &force_data,
       const std::vector<const Force *> &wrench_data,
+      const std::vector<const Force *> &thrust_data,
       std::vector<Vec6> &joint_forces, MatX &Jf_full, MatX &frame_jac) const;
 
     using DynamicsCache = pinocchio_wrapper::DynamicsCache;
 
     /** The active dynamics cache, pointed at the given point
-     * Its results are dropped unless they're for the same state, controls,
-     * forces and wrenches, and the same ignore flags on those
+     * Its results are dropped unless they're for the same state, controls and
+     * forces, and the same ignore flags on those
      *
      * The functions below compute a result for the cache's point only if it's
      * missing, after the results it depends on
      */
-    DynamicsCache &_dynamicsCache(
-      ConstVecXRef x, ConstVecXRef u,
-      const std::vector<std::shared_ptr<Force>> &forces,
-      const std::vector<std::shared_ptr<Force>> &wrenches) const;
+    DynamicsCache &_dynamicsCache(ConstVecXRef x, ConstVecXRef u,
+                                  const StageForces &stage_forces) const;
 
     // Joint forces (`cache.fext`)
     void _ensureJointForces(DynamicsCache &cache) const;
@@ -871,10 +874,8 @@ class Model
      */
     template<bool FloatingBase, bool WithForces>
     void _getActuatedTorqueVectorReducedDerivatives(
-      ConstVecXRef x, ConstVecXRef u,
-      const std::vector<std::shared_ptr<Force>> &forces,
-      const std::vector<std::shared_ptr<Force>> &wrenches, MatX &dtau_dx,
-      MatX &dtau_du) const;
+      ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces,
+      MatX &dtau_dx, MatX &dtau_du) const;
 
     // Functionality functions
 
@@ -892,30 +893,26 @@ class Model
 
     /** Context for `_makeStageDynamics` for a given stage
      * Data:
-     *  - `force_data`: Vector containing a Force object for each linear force
-     *  - `wrench_data`: Vector containing a Force object for each wrench
+     *  - `stage_forces`: The forces of this stage
      *  - `init_state`: Initial state for stage
      *  - `init_control`: Initial controls for stage
      *  - `nq`: The configuration size for this stage
      *  - `nv`: The velocity size for this stage
      *  - `nu`: The size of the non-force part of the controls for this stage
-     *  - `nf`: The number of linear forces for this stage
-     *  - `nw`: The number of wrenches for this stage
      *  - `force_width`: The size of the force part of the controls for this
-     *     stage, i.e. `3 * nf + 6 * nw`
+     *     stage, i.e. `stage_forces.width()`
      *  - `actuated_joints`: Vector of indices of joints that are actuated
      *  - `unactuated_joints`: Complement vector of `actuated_joints`
      *  - `floating_base`: Whether the model has a floating base for this stage
      */
     struct _StageDynamicsContext
     {
-        std::vector<std::shared_ptr<Force>> force_data;
-        std::vector<std::shared_ptr<Force>> wrench_data;
-        VecX                                init_state;
-        VecX                                init_control;
-        uint                                nq, nv, nu, nf, nw, force_width;
-        std::vector<uint>                   actuated_joints, unactuated_joints;
-        std::string                         stage_dynamics_name;
+        StageForces       stage_forces;
+        VecX              init_state;
+        VecX              init_control;
+        uint              nq, nv, nu, force_width;
+        std::vector<uint> actuated_joints, unactuated_joints;
+        std::string       stage_dynamics_name;
     };
 
     /** Makes the dynamics for a given stage with context `ctx` based on the
@@ -934,15 +931,12 @@ class Model
 
     /** Context for `_makeStageConstraints` for a given stage
      * Data:
-     *  - `force_data`: Vector containing a Force object for each linear force
-     *  - `wrench_data`: Vector containing a Force object for each wrench
+     *  - `stage_forces`: The forces of this stage
      *  - `nq`: The configuration size for this stage
      *  - `nv`: The velocity size for this stage
      *  - `nu`: The size of the non-force part of the controls for this stage
-     *  - `nf`: The number of linear forces for this stage
-     *  - `nw`: The number of wrenches for this stage
      *  - `force_width`: The size of the force part of the controls for this
-     *     stage, i.e. `3 * nf + 6 * nw`
+     *     stage, i.e. `stage_forces.width()`
      *  - `njoints`: The number of actuated joints for this stage
      *  - `actuated_joints`: Vector of indices of joints that are actuated
      *  - `unactuated_joints`: Complement vector of `actuated_joints`
@@ -954,9 +948,8 @@ class Model
      */
     struct _StageInnateConstraintsContext
     {
-        std::vector<std::shared_ptr<Force>> force_data;
-        std::vector<std::shared_ptr<Force>> wrench_data;
-        uint              nq, nv, nu, nf, nw, force_width, njoints;
+        StageForces       stage_forces;
+        uint              nq, nv, nu, force_width, njoints;
         std::vector<uint> actuated_joints, unactuated_joints;
         std::string       stage_constraints_name;
         VecX lower_pos_bound, upper_pos_bound, vel_bound, tau_bound;

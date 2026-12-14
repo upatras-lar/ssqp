@@ -147,7 +147,7 @@ void SquaredIDTorqueCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
                                                  const double step, VecXRef out)
 {
     // The cost is 0.5 * sum (w_i tau_i)^2
-    _model->getActuatedTorqueVector(x, u, _tau_scratch, _forces, _wrenches);
+    _model->getActuatedTorqueVector(x, u, _tau_scratch, _stage_forces);
     out += (_weight.array() * _tau_scratch.array().square()).matrix();
 }
 
@@ -156,13 +156,12 @@ void SquaredIDTorqueCost::add_parameter_gradient_product(
   const double step, VecXRef out)
 {
     // s^T J^T (w^2 tau) is linear in each w_i^2, with J the torque Jacobian
-    _model->getActuatedTorqueVector(x, u, _tau_scratch, _forces, _wrenches);
+    _model->getActuatedTorqueVector(x, u, _tau_scratch, _stage_forces);
     _model->getActuatedTorqueVectorDerivatives(x,
                                                u,
                                                _dtau_dx_scratch,
                                                _dtau_du_scratch,
-                                               _forces,
-                                               _wrenches);
+                                               _stage_forces);
 
     _dtau_s_scratch.noalias()  = _dtau_dx_scratch * s_x;
     _dtau_s_scratch.noalias() += _dtau_du_scratch * s_u;

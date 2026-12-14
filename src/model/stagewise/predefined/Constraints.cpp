@@ -21,6 +21,52 @@ void all_rows(const uint n, std::vector<uint> &out)
     out.resize(n);
     std::iota(out.begin(), out.end(), 0);
 }
+
+// The force a constraint refers to among a stage's forces: the force it
+// already has, which must belong to the stage, otherwise the single force of
+// the given dimension on its frame
+std::shared_ptr<Force> stage_force(const StageForces            &stage_forces,
+                                   const std::shared_ptr<Force> &force,
+                                   const std::string &frame, const ForceDim dim,
+                                   const std::string &constraint)
+{
+    if (force != nullptr)
+    {
+        if (!stage_forces.contains(force))
+        {
+            throw std::runtime_error(constraint +
+                                     " was added to a stage its force does "
+                                     "not belong to");
+        }
+
+        return force;
+    }
+
+    std::shared_ptr<Force> found;
+
+    for (const std::shared_ptr<Force> &candidate : stage_forces.list(dim))
+    {
+        if (candidate->frame != frame)
+        {
+            continue;
+        }
+
+        if (found != nullptr)
+        {
+            throw std::runtime_error(constraint + " found several forces on " +
+                                     frame + "; pass the force instead");
+        }
+
+        found = candidate;
+    }
+
+    if (found == nullptr)
+    {
+        throw std::runtime_error(constraint + " found no force on " + frame);
+    }
+
+    return found;
+}
 }
 
 // PredefinedStageConstraints
@@ -302,6 +348,98 @@ void JointControlConstraint::add_gradient(ConstVecXRef x, ConstVecXRef u,
                                           MatXRef dX, MatXRef dU) const
 {
     dU.topLeftCorner(_nu, _nu).diagonal().array() += 1.0;
+}
+
+// ForceBound
+ForceBound::ForceBound(const Model &model, const std::string &frame,
+                       const ForceDim dim, const VecX &lb, const VecX &ub,
+                       const bool add_force, const std::string &name)
+  : PredefinedStageConstraints(model, name)
+  , _frame(frame)
+  , _dim(dim)
+  , _add_force(add_force)
+  , _lb(lb)
+  , _ub(ub)
+  , _nu(model.nu())
+{
+    assert(model.xml() && "Cannot use ForceBound with a custom Model");
+    assert(lb.size() == ub.size() && lb.size() == dim && "Invalid bound size");
+}
+
+ForceBound::ForceBound(const Model &model, const std::shared_ptr<Force> &force,
+                       const VecX &lb, const VecX &ub, const std::string &name)
+  : ForceBound(model, force->frame, force->dim, lb, ub, false, name)
+{
+    _force = force;
+}
+
+void ForceBound::set_lower_bound(const VecX &lb)
+{
+    assert(lb.size() == _dim && "Invalid bound size");
+    _lb = lb;
+}
+
+void ForceBound::set_upper_bound(const VecX &ub)
+{
+    assert(ub.size() == _dim && "Invalid bound size");
+    _ub = ub;
+}
+
+uint ForceBound::required_forces() const
+{
+    return _add_force ? 1 : 0;
+}
+
+std::string ForceBound::force_frame(const uint i) const
+{
+    return _frame;
+}
+
+ForceDim ForceBound::force_dim(const uint i) const
+{
+    return _dim;
+}
+
+void ForceBound::set_stage_forces(const StageForces &stage_forces)
+{
+    _force = stage_force(stage_forces, _force, _frame, _dim, "ForceBound");
+    _index = _nu + stage_forces.offset(*_force);
+}
+
+uint ForceBound::output_size() const
+{
+    return _dim;
+}
+
+const VecX &ForceBound::lower_bound() const
+{
+    return _lb;
+}
+
+const VecX &ForceBound::upper_bound() const
+{
+    return _ub;
+}
+
+void ForceBound::box_rows(std::vector<BoxRow> &out) const
+{
+    out.clear();
+    for (uint i = 0; i < _dim; ++i)
+    {
+        out.push_back({ i, _index + i, true });
+    }
+}
+
+void ForceBound::evaluate_into(ConstVecXRef x, ConstVecXRef u,
+                               VecXRef out) const
+{
+    out = u.segment(_index, _dim);
+}
+
+void ForceBound::add_gradient(ConstVecXRef x, ConstVecXRef u, MatXRef dX,
+                              MatXRef dU) const
+{
+    dU.middleCols(_index, _dim).diagonal().array() += 1.0;
 }
 
 // FloatingBaseTranslationBound
@@ -1460,6 +1598,7 @@ ContactConstraint::ContactConstraint(const Model       &model,
                                      const std::string &frame, const double mu,
                                      const double max_normal_force,
                                      const double eq_tol, const bool no_slip,
+                                     const bool         add_force,
                                      const std::string &name)
   : PredefinedStageConstraints(model, name)
   , _model(&model)
@@ -1468,6 +1607,7 @@ ContactConstraint::ContactConstraint(const Model       &model,
   , _nu(model.nu())
   , _frame(frame)
   , _frame_id(model.frameId(frame))
+  , _add_force(add_force)
   , _mu(mu)
   , _max_normal_force(max_normal_force)
   , _eq_tol(eq_tol)
@@ -1497,6 +1637,20 @@ ContactConstraint::ContactConstraint(const Model       &model,
         _lb.tail<3>().setZero();
         _ub.tail<3>().setZero();
     }
+}
+
+ContactConstraint::ContactConstraint(const Model                  &model,
+                                     const std::shared_ptr<Force> &force,
+                                     const double                  mu,
+                                     const double max_normal_force,
+                                     const double eq_tol, const bool no_slip,
+                                     const std::string &name)
+  : ContactConstraint(model, force->frame, mu, max_normal_force, eq_tol,
+                      no_slip, false, name)
+{
+    assert(force->dim == ForceDim::Linear &&
+           "A contact force must be a linear force");
+    _force = force;
 }
 
 void ContactConstraint::set_mu(const double mu)
@@ -1531,7 +1685,13 @@ std::shared_ptr<terrain::Terrain> ContactConstraint::contact_terrain() const
 void ContactConstraint::set_enabled(const bool enabled)
 {
     StageConstraints::set_enabled(enabled);
-    _force->ignore = !enabled;
+
+    // A force found by its frame is only known once the stage forces are,
+    // which then pass this flag on to it
+    if (_force != nullptr)
+    {
+        _force->ignore = !enabled;
+    }
 }
 
 uint ContactConstraint::output_size() const
@@ -1541,7 +1701,7 @@ uint ContactConstraint::output_size() const
 
 uint ContactConstraint::required_forces() const
 {
-    return 1;
+    return _add_force ? 1 : 0;
 }
 
 std::string ContactConstraint::force_frame(const uint i) const
@@ -1549,12 +1709,16 @@ std::string ContactConstraint::force_frame(const uint i) const
     return _frame;
 }
 
-void ContactConstraint::set_forces(
-  const std::vector<std::shared_ptr<Force>> &forces)
+void ContactConstraint::set_stage_forces(const StageForces &stage_forces)
 {
-    assert(_frame == forces[0]->frame &&
-           "Force frame does not match constraint frame");
-    _force = forces[0];
+    _force = stage_force(stage_forces,
+                         _force,
+                         _frame,
+                         ForceDim::Linear,
+                         "ContactConstraint");
+    _index = _nu + stage_forces.offset(*_force);
+
+    _force->ignore = !enabled();
 }
 
 const VecX &ContactConstraint::lower_bound() const
@@ -1590,7 +1754,7 @@ void ContactConstraint::evaluate_into(ConstVecXRef x, ConstVecXRef u,
 
     terrain::Terrain::TerrainPoint tp = terrain->at(pos[0], pos[1]);
 
-    Vec3 f_global = R * u.segment(_nu + 3 * _force->force_index, 3);
+    Vec3 f_global = R * u.segment(_index, 3);
 
     double fn  = (f_global.transpose() * tp.normal)[0];
     double ft1 = (f_global.transpose() * tp.t1)[0];
@@ -1627,7 +1791,7 @@ void ContactConstraint::add_gradient(ConstVecXRef x, ConstVecXRef u, MatXRef dX,
     const auto Jfw = _jac_world_scratch.topRows<3>();
     const auto Jfl = _jac_local_scratch.bottomRows<3>();
 
-    uint total_force_index = _nu + 3 * _force->force_index;
+    uint total_force_index = _index;
 
     Vec3 f_local = u.segment(total_force_index, 3);
 

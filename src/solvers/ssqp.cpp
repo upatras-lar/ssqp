@@ -17,6 +17,13 @@ auto to_compile_time(bool b)
     using V = std::variant<T, F>;
     return b ? V { T {} } : V { F {} };
 }
+
+// The numbers of a JSON array
+VecX json_vector(const nlohmann::ordered_json &values)
+{
+    std::vector<double> v = values;
+    return Eigen::Map<VecX>(v.data(), v.size());
+}
 }
 
 std::pair<FlatVec, FlatVec> loadTrajectory(const std::string &filepath)
@@ -30,9 +37,12 @@ std::pair<FlatVec, FlatVec> loadTrajectory(const std::string &filepath)
         throw std::runtime_error("SSQP trajectory file could not be opened");
     }
 
-    ordered_json j = json::parse(in);
+    const ordered_json j = json::parse(in);
 
-    const uint &horizon = j["properties"]["horizon"];
+    const ordered_json &properties = j["properties"];
+    const ordered_json &stages     = properties["stages"];
+    const ordered_json &stage_data = j["stage_data"];
+    const uint          horizon    = properties["horizon"];
 
     uint x_size = 0;
     uint u_size = 0;
@@ -40,100 +50,106 @@ std::pair<FlatVec, FlatVec> loadTrajectory(const std::string &filepath)
     std::vector<uint> x_stage_sizes(horizon + 1);
     std::vector<uint> u_stage_sizes(horizon);
 
-    std::vector<uint> stage_nforces(horizon);
-
     for (uint k = 0; k < horizon; ++k)
     {
-        x_stage_sizes[k] = j["properties"]["stages"][k]["size"];
-        u_stage_sizes[k] = j["properties"]["stages"][k]["control"];
+        x_stage_sizes[k] = stages[k]["size"];
+        u_stage_sizes[k] = stages[k]["control"];
 
         x_size += x_stage_sizes[k];
         u_size += u_stage_sizes[k];
-
-        stage_nforces[k] = j["properties"]["stages"][k]["nforces"];
     }
 
-    x_stage_sizes[horizon]  = j["properties"]["stages"][horizon]["size"];
+    x_stage_sizes[horizon]  = stages[horizon]["size"];
     x_size                 += x_stage_sizes[horizon];
 
     FlatVec x(x_size, x_stage_sizes);
     FlatVec u(u_size, u_stage_sizes);
 
-    const model::SolverMode solver_mode =
-      model::str_to_DM.at(j["properties"]["solver_mode"]);
-    const bool &floating_base = j["properties"]["floating_base"];
+    // The states of XML models with a floating base are split into the base
+    // pose, the joint configuration and the velocities
+    const bool split_state = properties.value("xml", false) &&
+                             properties.value("floating_base", false);
+    const uint nq = properties.value("nq", 0u);
+    const uint nv = properties.value("nv", 0u);
+
+    // States hold no velocities in kinematics
+    const bool velocities = properties["solver_mode"] !=
+                            model::DM_to_str.at(model::SolverMode::Kinematics);
+
+    // Their first 6 controls act on the base, except in reduced inverse
+    // dynamics
+    const uint base =
+      split_state &&
+          properties["solver_mode"] !=
+            model::DM_to_str.at(model::SolverMode::ReducedInverseDynamics)
+        ? 6
+        : 0;
+
+    auto read_state = [&](const uint k)
+    {
+        const ordered_json &data = stage_data[k];
+
+        if (!split_state)
+        {
+            x.stage(k) = json_vector(data["state"]);
+            return;
+        }
+
+        x.stage(k).head(3)       = json_vector(data["position"]);
+        x.stage(k).segment(3, 4) = json_vector(data["orientation"]);
+        x.stage(k).segment(7, nq - 7) =
+          json_vector(data["joint_configuration"]);
+
+        if (velocities)
+        {
+            x.stage(k).segment(nq, 3) = json_vector(data["linear_velocity"]);
+            x.stage(k).segment(nq + 3, 3) =
+              json_vector(data["angular_velocity"]);
+            x.stage(k).tail(nv - 6) = json_vector(data["joint_velocity"]);
+        }
+    };
 
     for (uint k = 0; k < horizon; ++k)
     {
-        if (floating_base)
+        read_state(k);
+
+        const ordered_json &data = stage_data[k];
+
+        // Files without a kind of force have none of it
+        const uint nf = stages[k].value("nforces", 0u);
+        const uint nw = stages[k].value("nwrenches", 0u);
+        const uint nt = stages[k].value("nthrusts", 0u);
+
+        // Index of the first force in the controls
+        const uint forces = u_stage_sizes[k] - 3 * nf - 6 * nw - nt;
+
+        // Files that don't have the base controls leave them at zero
+        u.stage(k).head(base).setZero();
+        if (base > 0 && data.contains("base_control"))
         {
-            x.stage(k).head(3) = Eigen::Map<VecX>(
-              static_cast<std::vector<double>>(j["stage_data"][k]["position"])
-                .data(),
-              3);
-            x.stage(k).segment(3, 4) =
-              Eigen::Map<VecX>(static_cast<std::vector<double>>(
-                                 j["stage_data"][k]["orientation"])
-                                 .data(),
-                               4);
-            x.stage(k).tail(x_stage_sizes[k] - 7) = Eigen::Map<VecX>(
-              static_cast<std::vector<double>>(j["stage_data"][k]["state"])
-                .data(),
-              x_stage_sizes[k] - 7);
-        }
-        else
-        {
-            x.stage(k) = Eigen::Map<VecX>(
-              static_cast<std::vector<double>>(j["stage_data"][k]["state"])
-                .data(),
-              x_stage_sizes[k]);
+            u.stage(k).head(base) = json_vector(data["base_control"]);
         }
 
-        uint offset = 0;
+        u.stage(k).segment(base, forces - base) = json_vector(data["control"]);
 
-        if (solver_mode == model::SolverMode::ForwardDynamics)
+        if (nf > 0)
         {
-            offset = 6;
-            u.stage(k).head(6).setZero();
+            u.stage(k).segment(forces, 3 * nf) = json_vector(data["forces"]);
         }
 
-        u.stage(k).segment(offset, u_stage_sizes[k] - 3 * stage_nforces[k]) =
-          Eigen::Map<VecX>(
-            static_cast<std::vector<double>>(j["stage_data"][k]["control"])
-              .data(),
-            u_stage_sizes[k] - 3 * stage_nforces[k]);
-        if (stage_nforces[k] > 0)
+        if (nw > 0)
         {
-            u.stage(k).tail(3 * stage_nforces[k]) = Eigen::Map<VecX>(
-              static_cast<std::vector<double>>(j["stage_data"][k]["forces"])
-                .data(),
-              3 * stage_nforces[k]);
+            u.stage(k).segment(forces + 3 * nf, 6 * nw) =
+              json_vector(data["wrenches"]);
+        }
+
+        if (nt > 0)
+        {
+            u.stage(k).tail(nt) = json_vector(data["thrusts"]);
         }
     }
 
-    if (floating_base)
-    {
-        x.stage(horizon).head(3) = Eigen::Map<VecX>(
-          static_cast<std::vector<double>>(j["stage_data"][horizon]["position"])
-            .data(),
-          3);
-        x.stage(horizon).segment(3, 4) =
-          Eigen::Map<VecX>(static_cast<std::vector<double>>(
-                             j["stage_data"][horizon]["orientation"])
-                             .data(),
-                           4);
-        x.stage(horizon).tail(x_stage_sizes[horizon] - 7) = Eigen::Map<VecX>(
-          static_cast<std::vector<double>>(j["stage_data"][horizon]["state"])
-            .data(),
-          x_stage_sizes[horizon] - 7);
-    }
-    else
-    {
-        x.stage(horizon) = Eigen::Map<VecX>(
-          static_cast<std::vector<double>>(j["stage_data"][horizon]["state"])
-            .data(),
-          x_stage_sizes[horizon]);
-    }
+    read_state(horizon);
 
     return { x, u };
 }
@@ -1318,83 +1334,107 @@ bool ssqp::write(const std::string &filepath)
     j["properties"]["stages"] = ordered_json::array();
     j["stage_data"]           = ordered_json::array();
 
+    // The states of XML models with a floating base are split into the base
+    // pose, the joint configuration and the velocities
+    const bool split_state = loaded_from_xml && floating_base;
+
+    // States hold no velocities in kinematics
+    const bool velocities = solver_mode != model::SolverMode::Kinematics;
+
+    // Their first 6 controls act on the base, except in reduced inverse
+    // dynamics
+    const uint base =
+      split_state && solver_mode != model::SolverMode::ReducedInverseDynamics
+        ? 6
+        : 0;
+
+    auto write_state = [&](ordered_json &stage_data, const VecX &x)
+    {
+        if (!split_state)
+        {
+            stage_data["state"] = x;
+            return;
+        }
+
+        stage_data["position"]            = x.head(3);
+        stage_data["orientation"]         = x.segment(3, 4);
+        stage_data["joint_configuration"] = x.segment(7, nq - 7);
+
+        if (velocities)
+        {
+            stage_data["linear_velocity"]  = x.segment(nq, 3);
+            stage_data["angular_velocity"] = x.segment(nq + 3, 3);
+            stage_data["joint_velocity"]   = x.segment(nq + 6, nv - 6);
+        }
+    };
+
     for (uint k = 0; k < dims.horizon; ++k)
     {
-        uint                     nforces = _model.nforces(k);
-        std::vector<std::string> ordered_force_frames =
-          _model.orderedForceFrames(k);
+        const model::StageForces &stage_forces = _model.stageForces(k);
+
+        const uint nf = stage_forces.forces.size();
+        const uint nw = stage_forces.wrenches.size();
+        const uint nt = stage_forces.thrusts.size();
 
         j["properties"]["stages"].push_back(ordered_json({
-          {                 "size",   dims.stage_state[k] },
-          {              "control", dims.stage_control[k] },
-          {              "nforces",               nforces },
-          { "ordered_force_frames",  ordered_force_frames }
+          {                  "size",           dims.stage_state[k] },
+          {               "control",         dims.stage_control[k] },
+          {               "nforces",                            nf },
+          {  "ordered_force_frames",  _model.orderedForceFrames(k) },
+          {             "nwrenches",                            nw },
+          { "ordered_wrench_frames", _model.orderedWrenchFrames(k) },
+          {              "nthrusts",                            nt },
+          { "ordered_thrust_frames", _model.orderedThrustFrames(k) }
         }));
 
         ordered_json stage_data;
 
-        VecX u;
+        write_state(stage_data, _guess.x.stage(k));
 
-        if (loaded_from_xml && floating_base)
+        const VecX u = _guess.u.stage(k);
+
+        // Index of the first force in the controls
+        const uint forces = u.size() - stage_forces.width();
+
+        if (base > 0)
         {
-            VecX x = _guess.x.stage(k);
-            u      = _guess.u.stage(k);
-
-            stage_data["position"]            = x.head(3);
-            stage_data["orientation"]         = x.segment(3, 4);
-            stage_data["linear_velocity"]     = x.segment(nq, 3);
-            stage_data["angular_velocity"]    = x.segment(nq + 3, 3);
-            stage_data["joint_configuration"] = x.segment(7, njoints);
-            stage_data["joint_velocity"]      = x.segment(nq + 6, njoints);
-            if (solver_mode == model::SolverMode::ReducedInverseDynamics)
-            {
-                stage_data["control"] = u.head(nu);
-            }
-            else
-            {
-                stage_data["control"] = u.segment(6, njoints);
-            }
-        }
-        else
-        {
-            u = _guess.u.stage(k);
-
-            stage_data["state"]   = _guess.x.stage(k);
-            stage_data["control"] = u.head(u.size() - nforces);
+            stage_data["base_control"] = u.head(base);
         }
 
-        if (nforces > 0)
+        stage_data["control"] = u.segment(base, forces - base);
+
+        if (nf > 0)
         {
-            stage_data["forces"] = u.tail(3 * nforces);
+            stage_data["forces"] = u.segment(forces, 3 * nf);
+        }
+
+        if (nw > 0)
+        {
+            stage_data["wrenches"] = u.segment(forces + 3 * nf, 6 * nw);
+        }
+
+        if (nt > 0)
+        {
+            stage_data["thrusts"] = u.tail(nt);
         }
 
         j["stage_data"].push_back(stage_data);
     }
 
     j["properties"]["stages"].push_back(ordered_json({
-      {                 "size", dims.stage_state[dims.horizon] },
-      {              "control",                              0 },
-      {              "nforces",                              0 },
-      { "ordered_force_frames",                             {} }
+      {                  "size", dims.stage_state[dims.horizon] },
+      {               "control",                              0 },
+      {               "nforces",                              0 },
+      {  "ordered_force_frames",                             {} },
+      {             "nwrenches",                              0 },
+      { "ordered_wrench_frames",                             {} },
+      {              "nthrusts",                              0 },
+      { "ordered_thrust_frames",                             {} }
     }));
 
     ordered_json stage_data;
 
-    if (floating_base)
-    {
-        VecX x = _guess.x.stage(dims.horizon);
-
-        stage_data["position"]            = x.head(3);
-        stage_data["orientation"]         = x.segment(3, 4);
-        stage_data["linear_velocity"]     = x.segment(nq, 3);
-        stage_data["angular_velocity"]    = x.segment(nq + 3, 3);
-        stage_data["joint_configuration"] = x.segment(7, njoints);
-        stage_data["joint_velocity"]      = x.segment(nq + 6, njoints);
-    }
-    else
-    {
-        stage_data["state"] = _guess.x.stage(dims.horizon);
-    }
+    write_state(stage_data, _guess.x.stage(dims.horizon));
 
     j["stage_data"].push_back(stage_data);
 

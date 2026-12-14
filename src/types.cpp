@@ -12,6 +12,72 @@ Force::Force(const std::string &frame, const uint force_index,
 {
 }
 
+uint StageForces::width() const
+{
+    return 3 * forces.size() + 6 * wrenches.size() + thrusts.size();
+}
+
+bool StageForces::empty() const
+{
+    return forces.empty() && wrenches.empty() && thrusts.empty();
+}
+
+uint StageForces::offset(const Force &force) const
+{
+    switch (force.dim)
+    {
+    case ForceDim::Wrench:
+        return 3 * forces.size() + 6 * force.force_index;
+    case ForceDim::Thrust:
+        return 3 * forces.size() + 6 * wrenches.size() + force.force_index;
+    case ForceDim::Linear:
+        break;
+    }
+
+    return 3 * force.force_index;
+}
+
+const std::vector<std::shared_ptr<Force>> &StageForces::list(
+  const ForceDim dim) const
+{
+    switch (dim)
+    {
+    case ForceDim::Wrench:
+        return wrenches;
+    case ForceDim::Thrust:
+        return thrusts;
+    case ForceDim::Linear:
+        break;
+    }
+
+    return forces;
+}
+
+std::vector<std::shared_ptr<Force>> &StageForces::list(const ForceDim dim)
+{
+    return const_cast<std::vector<std::shared_ptr<Force>> &>(
+      static_cast<const StageForces &>(*this).list(dim));
+}
+
+bool StageForces::contains(const std::shared_ptr<Force> &force) const
+{
+    const std::vector<std::shared_ptr<Force>> &same_dim = list(force->dim);
+
+    return force->force_index < same_dim.size() &&
+           same_dim[force->force_index] == force;
+}
+
+bool StageForces::operator==(const StageForces &other) const
+{
+    return forces == other.forces && wrenches == other.wrenches &&
+           thrusts == other.thrusts;
+}
+
+bool StageForces::operator!=(const StageForces &other) const
+{
+    return !(*this == other);
+}
+
 namespace stagewise
 {
 namespace predefined

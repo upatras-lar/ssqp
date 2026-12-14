@@ -1,0 +1,112 @@
+<?xml version="1.0"?>
+<robot name="quadrotor">
+
+    <!-- A generic quadrotor in X layout, with the mass and inertia of the
+         Hector quadrotor and 0.1525 m arms
+
+         Each rotor frame's z axis is its thrust axis. Rotors are numbered
+         counterclockwise from the front left one. Rotors 0 and 2 spin
+         counterclockwise seen from above and rotors 1 and 3 clockwise, so with
+         a drag to thrust ratio of 0.0152 m their thrusts take the torque
+         coefficients:
+          - rotor_0, rotor_2: -0.0152
+          - rotor_1, rotor_3: 0.0152 -->
+
+    <material name="body">
+        <color rgba="0.2 0.2 0.2 1.0" />
+    </material>
+    <material name="rotor">
+        <color rgba="0.6 0.6 0.6 0.6" />
+    </material>
+
+    <link name="base_link">
+        <inertial>
+            <mass value="1.477" />
+            <origin xyz="0 0 0" />
+            <inertia ixx="0.01152" iyy="0.01152" izz="0.0218"
+                ixy="0.0" ixz="0.0" iyz="0.0" />
+        </inertial>
+        <visual>
+            <geometry>
+                <box size="0.12 0.12 0.04" />
+            </geometry>
+            <material name="body" />
+        </visual>
+        <visual>
+            <origin xyz="0 0 0" rpy="0 0 0.7853981633974483" />
+            <geometry>
+                <box size="0.305 0.02 0.01" />
+            </geometry>
+            <material name="body" />
+        </visual>
+        <visual>
+            <origin xyz="0 0 0" rpy="0 0 -0.7853981633974483" />
+            <geometry>
+                <box size="0.305 0.02 0.01" />
+            </geometry>
+            <material name="body" />
+        </visual>
+    </link>
+
+    <!-- Rotors -->
+    <joint name="rotor_0_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="rotor_0" />
+        <origin xyz="0.10783 0.10783 0.01" />
+    </joint>
+
+    <link name="rotor_0">
+        <visual>
+            <geometry>
+                <cylinder radius="0.08" length="0.005" />
+            </geometry>
+            <material name="rotor" />
+        </visual>
+    </link>
+
+    <joint name="rotor_1_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="rotor_1" />
+        <origin xyz="-0.10783 0.10783 0.01" />
+    </joint>
+
+    <link name="rotor_1">
+        <visual>
+            <geometry>
+                <cylinder radius="0.08" length="0.005" />
+            </geometry>
+            <material name="rotor" />
+        </visual>
+    </link>
+
+    <joint name="rotor_2_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="rotor_2" />
+        <origin xyz="-0.10783 -0.10783 0.01" />
+    </joint>
+
+    <link name="rotor_2">
+        <visual>
+            <geometry>
+                <cylinder radius="0.08" length="0.005" />
+            </geometry>
+            <material name="rotor" />
+        </visual>
+    </link>
+
+    <joint name="rotor_3_joint" type="fixed">
+        <parent link="base_link" />
+        <child link="rotor_3" />
+        <origin xyz="0.10783 -0.10783 0.01" />
+    </joint>
+
+    <link name="rotor_3">
+        <visual>
+            <geometry>
+                <cylinder radius="0.08" length="0.005" />
+            </geometry>
+            <material name="rotor" />
+        </visual>
+    </link>
+
+</robot>

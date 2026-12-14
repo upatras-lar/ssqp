@@ -239,9 +239,7 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     void set_weight(const VecX &weight);
 
     // Throws if the cost was already given different forces by another stage
-    void set_stage_forces(
-      const std::vector<std::shared_ptr<Force>> &forces,
-      const std::vector<std::shared_ptr<Force>> &wrenches) override;
+    void set_stage_forces(const StageForces &stage_forces) override;
 
     void evaluate_into(ConstVecXRef x, ConstVecXRef u,
                        VecXRef out) const override;
@@ -272,8 +270,8 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     VecX         _weight;
 
     // Forces of the stages this cost is added to
-    std::vector<std::shared_ptr<Force>> _forces, _wrenches;
-    bool                                _has_stage_forces = false;
+    StageForces _stage_forces;
+    bool        _has_stage_forces = false;
 
     // Holds the torque, sized once by the constructor
     mutable VecX _tau_scratch;

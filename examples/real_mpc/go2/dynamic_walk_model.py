@@ -2524,7 +2524,7 @@ def create_controller(
                 u[nv - 6 + 3 * i : nv - 3 + 3 * i] = 0.0
 
         torques = torque_model.getActuatedTorqueVector(
-            state, u, torque_model.getForces(0)
+            state, u, torque_model.getStageForces(0)
         )
         torques += armature * u[: nv - 6]
         return np.clip(torques, -TORQUE_LIMITS, TORQUE_LIMITS)

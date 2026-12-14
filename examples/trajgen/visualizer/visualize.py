@@ -91,6 +91,13 @@ def parse_args():
     )
 
     parser.add_argument(
+        "--force-scale",
+        type=float,
+        default=0.005,
+        help="Length of the force arrows per newton, in meters",
+    )
+
+    parser.add_argument(
         "--goal",
         nargs=3,
         type=float,
@@ -664,34 +671,49 @@ while True:
             robot_base.wxyz = np.array(q)
 
         if args.forces:
-            if data["properties"]["stages"][k]["nforces"] == 0:
+            stage = data["properties"]["stages"][k]
+            stage_data = data["stage_data"][k]
+
+            # Each force in its frame's coordinates, wrenches by their linear
+            # part and thrusts along their frame's z axis
+            force_frames = stage.get("ordered_force_frames") or []
+            wrench_frames = stage.get("ordered_wrench_frames") or []
+            thrust_frames = stage.get("ordered_thrust_frames") or []
+
+            local_forces = []
+            for i, frame in enumerate(force_frames):
+                local_forces.append(
+                    (frame, stage_data["forces"][3 * i : 3 * i + 3])
+                )
+            for i, frame in enumerate(wrench_frames):
+                local_forces.append(
+                    (frame, stage_data["wrenches"][6 * i : 6 * i + 3])
+                )
+            for i, frame in enumerate(thrust_frames):
+                local_forces.append(
+                    (frame, [0.0, 0.0, stage_data["thrusts"][i]])
+                )
+
+            if not local_forces:
                 forces.visible = False
             else:
                 R_base = quaternion_to_rotation_matrix(robot_base.wxyz)
 
                 all_forces = []
-                for force_idx, frame in enumerate(
-                    data["properties"]["stages"][k]["ordered_force_frames"]
-                ):
+                for frame, f_local in local_forces:
                     frame_visuals = urdf._urdf.link_map[frame].visuals
-                    if frame_visuals:
-                        frame_T_visual = (
-                            urdf._urdf.link_map[frame].visuals[0].origin
-                        )
+                    if frame_visuals and frame_visuals[0].origin is not None:
+                        frame_T_visual = frame_visuals[0].origin
                     else:
                         frame_T_visual = np.eye(4)
                     frame_T = urdf._urdf.get_transform(frame) @ frame_T_visual
                     frame_R = frame_T[:3, :3]
                     frame_t = frame_T[:3, 3]
 
-                    f_local = np.array(
-                        data["stage_data"][k]["forces"][
-                            3 * force_idx : 3 * force_idx + 3
-                        ]
-                    )
-
                     p0 = R_base @ frame_t + robot_base.position
-                    p1 = p0 + 0.005 * R_base @ frame_R @ f_local
+                    p1 = p0 + args.force_scale * R_base @ frame_R @ np.array(
+                        f_local
+                    )
 
                     all_forces.append([p0, p1])
 

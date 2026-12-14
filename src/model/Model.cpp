@@ -66,8 +66,7 @@ Model::Model(uint horizon, double dt, const Model::Structure &structure)
   , _costs(horizon + 1)
   , _constraints(horizon + 1)
   , _dynamics(horizon + 1) //H+1 to keep init_states for final stage
-  , _forces(horizon + 1)
-  , _wrenches(horizon + 1)
+  , _stage_forces(horizon + 1)
   , _solver_mode(structure.solver_mode)
   , _integration(structure.integration)
   , _ignore_innate(structure.ignore_innate_constraints)
@@ -453,10 +452,18 @@ void Model::finalize(const Config &config)
         throw std::runtime_error("Terminal stage costs are undefined");
     }
 
-    // Costs see the forces of their stage, now that no more can be added
+    // Costs and constraints see the forces of their stage
     for (uint k = 0; k <= _dims.horizon; ++k)
     {
-        _costs[k]->set_stage_forces(_forces[k], _wrenches[k]);
+        _costs[k]->set_stage_forces(_stage_forces[k]);
+    }
+
+    for (uint k = 0; k <= _dims.horizon; ++k)
+    {
+        if (_constraints[k] != nullptr)
+        {
+            _constraints[k]->set_stage_forces(_stage_forces[k]);
+        }
     }
 
     _dims.stage_state[_dims.horizon] = _dynamics[_dims.horizon]->state_size();
@@ -517,9 +524,7 @@ void Model::_buildXMLInnateConstraints(const Config &config)
     {
         ctx.stage_constraints_name =
           "StageInnateConstraints" + std::to_string(k);
-        ctx.nf          = _forces[k].size();
-        ctx.nw          = _wrenches[k].size();
-        ctx.force_width = _forceControlWidth(k);
+        ctx.force_width = _stage_forces[k].width();
 
         auto ctx_ptr =
           std::make_shared<const _StageInnateConstraintsContext>(ctx);
@@ -581,11 +586,8 @@ void Model::_buildXMLIDTorqueConstraints(const Config &config)
     {
         ctx.stage_constraints_name =
           "StageIDTorqueConstraints" + std::to_string(k);
-        ctx.nf          = _forces[k].size();
-        ctx.nw          = _wrenches[k].size();
-        ctx.force_data  = _forces[k];
-        ctx.wrench_data = _wrenches[k];
-        ctx.force_width = _forceControlWidth(k);
+        ctx.stage_forces = _stage_forces[k];
+        ctx.force_width  = _stage_forces[k].width();
 
         auto ctx_ptr =
           std::make_shared<const _StageInnateConstraintsContext>(ctx);
@@ -718,11 +720,8 @@ void Model::_buildXMLDynamics(const Config &config)
     for (uint k = 0; k < _dynamics.size(); ++k)
     {
         ctx.stage_dynamics_name = "StageDynamics" + std::to_string(k);
-        ctx.nf                  = _forces[k].size();
-        ctx.nw                  = _wrenches[k].size();
-        ctx.force_data          = _forces[k];
-        ctx.wrench_data         = _wrenches[k];
-        ctx.force_width         = _forceControlWidth(k);
+        ctx.stage_forces        = _stage_forces[k];
+        ctx.force_width         = _stage_forces[k].width();
 
         ctx.init_state =
           init_state.size() != 0 ? init_state : config.init_states[k];
@@ -887,6 +886,13 @@ void Model::addRunningCost(const std::shared_ptr<stagewise::StageCost> &cost)
 void Model::addConstraints(
   const uint k, const std::shared_ptr<stagewise::StageConstraints> &constraints)
 {
+    // The constraints find the forces they refer to once they see the stage
+    // forces, so the ones they ask for only need adding
+    for (uint i = 0; i < constraints->required_forces(); ++i)
+    {
+        _addForce(k, constraints->force_frame(i), constraints->force_dim(i));
+    }
+
     _functions.push_back(constraints);
 
     if (_constraints[k] == nullptr)
@@ -906,8 +912,7 @@ std::shared_ptr<Force> Model::_addForce(const uint k, const std::string &frame,
                                  "already finalized");
     }
 
-    std::vector<std::shared_ptr<Force>> &list =
-      dim == ForceDim::Linear ? _forces[k] : _wrenches[k];
+    std::vector<std::shared_ptr<Force>> &list = _stage_forces[k].list(dim);
 
     std::shared_ptr<Force> force =
       std::make_shared<Force>(frame, list.size(), dim);
@@ -927,38 +932,56 @@ std::shared_ptr<Force> Model::addWrench(const uint k, const std::string &frame)
     return _addForce(k, frame, ForceDim::Wrench);
 }
 
-uint Model::_forceControlWidth(const uint k) const
+std::shared_ptr<Force> Model::addThrust(const uint k, const std::string &frame,
+                                        const double torque_coeff)
 {
-    return 3 * _forces[k].size() + 6 * _wrenches[k].size();
+    std::shared_ptr<Force> thrust = _addForce(k, frame, ForceDim::Thrust);
+    thrust->torque_coeff          = torque_coeff;
+    return thrust;
 }
 
 uint Model::nforces(const uint k) const
 {
-    return _forces[k].size();
+    return _stage_forces[k].forces.size();
 }
 
 uint Model::nwrenches(const uint k) const
 {
-    return _wrenches[k].size();
+    return _stage_forces[k].wrenches.size();
+}
+
+uint Model::nthrusts(const uint k) const
+{
+    return _stage_forces[k].thrusts.size();
 }
 
 const std::vector<std::shared_ptr<Force>> &Model::forces(const uint k) const
 {
-    return _forces[k];
+    return _stage_forces[k].forces;
 }
 
 const std::vector<std::shared_ptr<Force>> &Model::wrenches(const uint k) const
 {
-    return _wrenches[k];
+    return _stage_forces[k].wrenches;
+}
+
+const std::vector<std::shared_ptr<Force>> &Model::thrusts(const uint k) const
+{
+    return _stage_forces[k].thrusts;
+}
+
+const StageForces &Model::stageForces(const uint k) const
+{
+    return _stage_forces[k];
 }
 
 std::vector<std::string> Model::orderedForceFrames(const uint k) const
 {
     std::vector<std::string> frames;
 
-    for (uint i = 0; i < _forces[k].size(); ++i)
+    for (uint i = 0; i < _stage_forces[k].forces.size(); ++i)
     {
-        frames.push_back(_forces[k][i]->frame);
+        frames.push_back(_stage_forces[k].forces[i]->frame);
     }
 
     return frames;
@@ -968,9 +991,21 @@ std::vector<std::string> Model::orderedWrenchFrames(const uint k) const
 {
     std::vector<std::string> frames;
 
-    for (uint i = 0; i < _wrenches[k].size(); ++i)
+    for (uint i = 0; i < _stage_forces[k].wrenches.size(); ++i)
     {
-        frames.push_back(_wrenches[k][i]->frame);
+        frames.push_back(_stage_forces[k].wrenches[i]->frame);
+    }
+
+    return frames;
+}
+
+std::vector<std::string> Model::orderedThrustFrames(const uint k) const
+{
+    std::vector<std::string> frames;
+
+    for (uint i = 0; i < _stage_forces[k].thrusts.size(); ++i)
+    {
+        frames.push_back(_stage_forces[k].thrusts[i]->frame);
     }
 
     return frames;
@@ -1583,20 +1618,16 @@ void Model::getMatrixActuatedPart(const MatX &M, MatXRef out) const
     }
 }
 
-VecX Model::getFullAccelerationVector(
-  ConstVecXRef x, ConstVecXRef u,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+VecX Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u,
+                                      const StageForces &stage_forces) const
 {
     VecX a(_dims.nv);
-    getFullAccelerationVector(x, u, a, forces, wrenches);
+    getFullAccelerationVector(x, u, a, stage_forces);
     return a;
 }
 
-void Model::getFullAccelerationVector(
-  ConstVecXRef x, ConstVecXRef u, VecXRef a,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+void Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
+                                      const StageForces &stage_forces) const
 {
     switch (_solver_mode)
     {
@@ -1612,13 +1643,12 @@ void Model::getFullAccelerationVector(
         return;
     case SolverMode::ReducedInverseDynamics:
         auto ct_floating_base = to_compile_time(_free_flyer);
-        auto ct_with_forces =
-          to_compile_time(!forces.empty() || !wrenches.empty());
+        auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 
         std::visit(
-          [this, &x, &u, &a, &forces, &wrenches](auto fb, auto wf)
+          [this, &x, &u, &a, &stage_forces](auto fb, auto wf)
           {
-              DynamicsCache &cache = _dynamicsCache(x, u, forces, wrenches);
+              DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
               _ensureAcceleration<fb.value,
                                   wf.value,
                                   SolverMode::ReducedInverseDynamics>(cache);
@@ -1630,29 +1660,25 @@ void Model::getFullAccelerationVector(
     }
 }
 
-VecX Model::getActuatedTorqueVector(
-  ConstVecXRef x, ConstVecXRef u,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+VecX Model::getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u,
+                                    const StageForces &stage_forces) const
 {
     VecX tau(_solver_mode == SolverMode::ReducedInverseDynamics ? _dims.nu
                                                                 : _dims.nv);
-    getActuatedTorqueVector(x, u, tau, forces, wrenches);
+    getActuatedTorqueVector(x, u, tau, stage_forces);
     return tau;
 }
 
-void Model::getActuatedTorqueVector(
-  ConstVecXRef x, ConstVecXRef u, VecXRef tau,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+void Model::getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u, VecXRef tau,
+                                    const StageForces &stage_forces) const
 {
     auto ct_floating_base = to_compile_time(_free_flyer);
-    auto ct_with_forces = to_compile_time(!forces.empty() || !wrenches.empty());
+    auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 
     const VecX &full_tau = std::visit(
-      [this, &x, &u, &forces, &wrenches](auto fb, auto wf) -> const VecX &
+      [this, &x, &u, &stage_forces](auto fb, auto wf) -> const VecX &
       {
-          DynamicsCache &cache = _dynamicsCache(x, u, forces, wrenches);
+          DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
 
           if (_solver_mode == SolverMode::ReducedInverseDynamics)
           {
@@ -1688,23 +1714,20 @@ void Model::getActuatedTorqueVector(
 
 void Model::getActuatedTorqueVectorDerivatives(
   ConstVecXRef x, ConstVecXRef u, MatX &dtau_dx, MatX &dtau_du,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+  const StageForces &stage_forces) const
 {
     auto ct_floating_base = to_compile_time(_free_flyer);
-    auto ct_with_forces = to_compile_time(!forces.empty() || !wrenches.empty());
+    auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 
     if (_solver_mode == SolverMode::ReducedInverseDynamics)
     {
         std::visit(
-          [this, &x, &u, &forces, &wrenches, &dtau_dx, &dtau_du](auto fb,
-                                                                 auto wf)
+          [this, &x, &u, &stage_forces, &dtau_dx, &dtau_du](auto fb, auto wf)
           {
               _getActuatedTorqueVectorReducedDerivatives<fb.value, wf.value>(
                 x,
                 u,
-                forces,
-                wrenches,
+                stage_forces,
                 dtau_dx,
                 dtau_du);
           },
@@ -1718,9 +1741,9 @@ void Model::getActuatedTorqueVectorDerivatives(
     dtau_du.setZero(_dims.nv, u.size());
 
     std::visit(
-      [this, &x, &u, &forces, &wrenches, &dtau_dx, &dtau_du](auto fb, auto wf)
+      [this, &x, &u, &stage_forces, &dtau_dx, &dtau_du](auto fb, auto wf)
       {
-          DynamicsCache &cache = _dynamicsCache(x, u, forces, wrenches);
+          DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
           _ensureTorqueDerivatives<fb.value,
                                    wf.value,
                                    SolverMode::InverseDynamics>(cache);
@@ -1772,7 +1795,7 @@ VecX Model::randomState(const uint stage) const
 VecX Model::randomControls(const uint stage) const
 {
     // TODO: Effort limit
-    VecX ru = _randomVector(_dims.nu + _forceControlWidth(stage));
+    VecX ru = _randomVector(_dims.nu + _stage_forces[stage].width());
     return ru;
 }
 
@@ -1802,6 +1825,7 @@ VecX Model::_randomVector(const uint size, const double start,
 void Model::_calculateJointForces(ConstVecXRef                      f,
                                   const std::vector<const Force *> &force_data,
                                   const std::vector<const Force *> &wrench_data,
+                                  const std::vector<const Force *> &thrust_data,
                                   std::vector<Vec6> &joint_forces) const
 {
     std::fill(joint_forces.begin(), joint_forces.end(), Vec6::Zero());
@@ -1844,11 +1868,36 @@ void Model::_calculateJointForces(ConstVecXRef                      f,
 
         joint_forces[joint_id] += f_res;
     }
+
+    offset += 6 * wrench_data.size();
+
+    for (uint i = 0; i < thrust_data.size(); ++i)
+    {
+        if (thrust_data[i]->ignore)
+        {
+            continue;
+        }
+
+        // The thrust and its reaction torque, both along the frame's z axis
+        Vec6 wi = Vec6::Zero();
+        wi[2]   = f[offset + i];
+        wi[5]   = thrust_data[i]->torque_coeff * f[offset + i];
+
+        uint joint_id;
+        Vec6 f_res =
+          pinocchio_wrapper::framejMfActWrench(_impl,
+                                               thrust_data[i]->frame_id,
+                                               wi,
+                                               joint_id);
+
+        joint_forces[joint_id] += f_res;
+    }
 }
 
 void Model::_calculateJointForcesAndJacobian(
   ConstVecXRef q, ConstVecXRef f, const std::vector<const Force *> &force_data,
   const std::vector<const Force *> &wrench_data,
+  const std::vector<const Force *> &thrust_data,
   std::vector<Vec6> &joint_forces, MatX &Jf_full, MatX &frame_jac) const
 {
     pinocchio_wrapper::computeJointJacobians(_impl, q);
@@ -1907,19 +1956,55 @@ void Model::_calculateJointForcesAndJacobian(
 
         joint_forces[joint_id] += f_res;
     }
+
+    offset += 6 * wrench_data.size();
+
+    for (uint i = 0; i < thrust_data.size(); ++i)
+    {
+        if (thrust_data[i]->ignore)
+        {
+            continue;
+        }
+
+        const double c = thrust_data[i]->torque_coeff;
+
+        // A thrust acts as the wrench (0, 0, 1, 0, 0, c) scaled by itself, so
+        // its row is that wrench's combination of the frame Jacobian's rows
+        frameJacobian(thrust_data[i]->frame_id, true, frame_jac);
+        Jf_full.row(offset + i) = frame_jac.row(2) + c * frame_jac.row(5);
+
+        Vec6 wi = Vec6::Zero();
+        wi[2]   = f[offset + i];
+        wi[5]   = c * f[offset + i];
+
+        uint joint_id;
+        Vec6 f_res =
+          pinocchio_wrapper::framejMfActWrench(_impl,
+                                               thrust_data[i]->frame_id,
+                                               wi,
+                                               joint_id);
+
+        joint_forces[joint_id] += f_res;
+    }
 }
 
 Model::DynamicsCache &Model::_dynamicsCache(
-  ConstVecXRef x, ConstVecXRef u,
-  const std::vector<std::shared_ptr<Force>> &forces,
-  const std::vector<std::shared_ptr<Force>> &wrenches) const
+  ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces) const
 {
     DynamicsCache &cache = pinocchio_wrapper::activeDynamicsCache(_impl);
+
+    const std::vector<std::shared_ptr<Force>> &forces   = stage_forces.forces;
+    const std::vector<std::shared_ptr<Force>> &wrenches = stage_forces.wrenches;
+    const std::vector<std::shared_ptr<Force>> &thrusts  = stage_forces.thrusts;
+
+    // Offset of the thrusts' ignore flags
+    const uint thrusts_ignored = forces.size() + wrenches.size();
 
     bool same = pinocchio_wrapper::sameBits(cache.x, x) &&
                 pinocchio_wrapper::sameBits(cache.u, u) &&
                 cache.forces.size() == forces.size() &&
-                cache.wrenches.size() == wrenches.size();
+                cache.wrenches.size() == wrenches.size() &&
+                cache.thrusts.size() == thrusts.size();
 
     for (uint i = 0; same && i < forces.size(); ++i)
     {
@@ -1933,16 +2018,24 @@ Model::DynamicsCache &Model::_dynamicsCache(
                cache.ignored[forces.size() + i] == wrenches[i]->ignore;
     }
 
+    for (uint i = 0; same && i < thrusts.size(); ++i)
+    {
+        same = cache.thrusts[i] == thrusts[i].get() &&
+               cache.ignored[thrusts_ignored + i] == thrusts[i]->ignore;
+    }
+
     if (same)
     {
         return cache;
     }
 
-    cache.x = x;
-    cache.u = u;
+    cache.x           = x;
+    cache.u           = u;
+    cache.force_width = stage_forces.width();
     cache.forces.resize(forces.size());
     cache.wrenches.resize(wrenches.size());
-    cache.ignored.resize(forces.size() + wrenches.size());
+    cache.thrusts.resize(thrusts.size());
+    cache.ignored.resize(thrusts_ignored + thrusts.size());
 
     for (uint i = 0; i < forces.size(); ++i)
     {
@@ -1954,6 +2047,12 @@ Model::DynamicsCache &Model::_dynamicsCache(
     {
         cache.wrenches[i]                = wrenches[i].get();
         cache.ignored[forces.size() + i] = wrenches[i]->ignore;
+    }
+
+    for (uint i = 0; i < thrusts.size(); ++i)
+    {
+        cache.thrusts[i]                   = thrusts[i].get();
+        cache.ignored[thrusts_ignored + i] = thrusts[i]->ignore;
     }
 
     cache.clear();
@@ -1968,13 +2067,11 @@ void Model::_ensureJointForces(DynamicsCache &cache) const
         return;
     }
 
-    const uint force_width =
-      3 * cache.forces.size() + 6 * cache.wrenches.size();
-
     cache.fext.resize(_dims.total_joints);
-    _calculateJointForces(cache.u.tail(force_width),
+    _calculateJointForces(cache.u.tail(cache.force_width),
                           cache.forces,
                           cache.wrenches,
+                          cache.thrusts,
                           cache.fext);
     cache.joint_forces = true;
 }
@@ -1986,15 +2083,13 @@ void Model::_ensureForceJacobian(DynamicsCache &cache) const
         return;
     }
 
-    const uint force_width =
-      3 * cache.forces.size() + 6 * cache.wrenches.size();
-
     cache.fext.resize(_dims.total_joints);
-    cache.Jf.resize(force_width, _dims.nv);
+    cache.Jf.resize(cache.force_width, _dims.nv);
     _calculateJointForcesAndJacobian(cache.x.head(_dims.nq),
-                                     cache.u.tail(force_width),
+                                     cache.u.tail(cache.force_width),
                                      cache.forces,
                                      cache.wrenches,
+                                     cache.thrusts,
                                      cache.fext,
                                      cache.Jf,
                                      cache.frame_jac);

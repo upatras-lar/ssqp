@@ -40,10 +40,12 @@ std::string StageConstraints::force_frame(const uint i) const
     return "";
 }
 
-void StageConstraints::set_forces(
-  const std::vector<std::shared_ptr<Force>> &forces)
+ForceDim StageConstraints::force_dim(const uint i) const
 {
+    return ForceDim::Linear;
 }
+
+void StageConstraints::set_stage_forces(const StageForces &stage_forces) {}
 
 const VecX &StageConstraints::lower_bound() const
 {

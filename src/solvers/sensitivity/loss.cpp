@@ -260,7 +260,7 @@ void loss::_add(const uint                                          k,
                 const std::shared_ptr<model::stagewise::StageCost> &cost)
 {
     // Costs see the forces of their stage, as on the model
-    cost->set_stage_forces(_model.forces(k), _model.wrenches(k));
+    cost->set_stage_forces(_model.stageForces(k));
 
     if (_costs[k] == nullptr)
     {

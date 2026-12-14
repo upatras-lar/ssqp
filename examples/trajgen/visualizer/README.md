@@ -21,7 +21,7 @@ The script starts a viser server on port 8080, so after launching it, open `http
 
 The Record button in the viewer's panel saves a video of the next playthrough, from its first stage to its last, rendering every stage from that browser's current camera at the size of its view. It is saved to `--record-path`, or by default to the input's name in the current directory (such as `go2_jump.mp4`), and clicking it again records over it. Run with `--loop` to set up the camera before recording. Playback runs at the speed of rendering while recording, which is slower than real time, but the video plays at the trajectory's real time (scaled by `--delay-factor`). This needs `ffmpeg` installed.
 
-The trajectory file must be the JSON written by `solver.write`, and the URDF given must be the one of the model that generated it, since the state in the file is mapped onto the URDF's joints. Models with floating bases (the quadrupeds and humanoids) and fixed bases (arms and pendulums) are both supported. If the trajectory has contact forces, they can be drawn as arrows at the feet.
+The trajectory file must be the JSON written by `solver.write`, and the URDF given must be the one of the model that generated it, since the state in the file is mapped onto the URDF's joints. Models with floating bases (the quadrupeds, humanoids and drones) and fixed bases (arms and pendulums) are both supported. If the trajectory has forces, they can be drawn as arrows at their frames: contact forces at the feet, the force part of wrenches, and thrusts along each rotor's axis.
 
 If the file contains a terrain (a slope, stairs, or a heightmap, as set on the model), it is drawn around the robot's trajectory. Without one, the ground is drawn as a flat plane.
 
@@ -33,7 +33,8 @@ If the file contains a terrain (a slope, stairs, or a heightmap, as set on the m
 | `-l`, `--loop` | Loop the trajectory after it ends |
 | `-r`, `--record-path` | Path to save recordings from the Record button to (default: the input's name with `.mp4`, in the current directory) |
 | `-g`, `--no-ground` | Do not draw the ground |
-| `-f`, `--forces` | Draw the contact forces |
+| `-f`, `--forces` | Draw the forces, wrenches and thrusts |
+| `--force-scale` | Length of the force arrows per newton, in meters (default 0.005). Drone thrusts are small next to contact forces, so they read better at around 0.03 |
 | `--goal X Y Z` | Draw a goal point |
 | `--circle CX CY CZ R` | Draw a circle on the yz-plane, for example the path of a circle tracking example |
 | `--box-region XMIN YMIN ZMIN XMAX YMAX ZMAX` | Draw a box, for example a constraint region |

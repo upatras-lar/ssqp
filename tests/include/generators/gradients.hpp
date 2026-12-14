@@ -101,6 +101,10 @@ get_squared_ID_torque_cost_reduced_floating_base_grad_test(
 std::shared_ptr<Test> get_squared_force_cost_grad_test();
 std::shared_ptr<Test> get_squared_wrench_cost_grad_test();
 std::shared_ptr<Test> get_wrench_dynamics_grad_test();
+std::shared_ptr<Test> get_thrust_dynamics_grad_test(const model::SolverMode sm);
+std::shared_ptr<Test> get_thrust_innate_constraint_grad_test(
+  const model::SolverMode sm);
+std::shared_ptr<Test> get_force_bound_grad_test(const model::ForceDim dim);
 std::shared_ptr<Test> get_squared_configuration_error_cost_grad_test();
 std::shared_ptr<Test>
 get_squared_configuration_error_cost_floating_base_grad_test();

@@ -136,7 +136,7 @@ def run(dynamics_mode):
                 simulator.state[:nq],
                 simulator.state[nq:],
                 model.getFullAccelerationVector(
-                    simulator.state, control, model.getForces(0)
+                    simulator.state, control, model.getStageForces(0)
                 ),
             )
             sim_ctrl[6:] = torques[6:]

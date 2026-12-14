@@ -118,6 +118,8 @@ void bind_Model(nb::module_ &m)
          - G1: Unitree G1 humanoid
          - Talos: Talos humanoid
          - DoublePendulum: Double pendulum
+         - Quadrotor: X layout quadrotor with frames rotor_0 to rotor_3
+         - AerialManipulator: Quadrotor carrying a 6-DOF arm
         )doc")
       .value("NONE", Preset::None)
       .value("Go2", Preset::Go2)
@@ -126,28 +128,54 @@ void bind_Model(nb::module_ &m)
       .value("G1", Preset::G1)
       .value("Talos", Preset::Talos)
       .value("DoublePendulum", Preset::DoublePendulum)
+      .value("Quadrotor", Preset::Quadrotor)
+      .value("AerialManipulator", Preset::AerialManipulator)
       .export_values();
 
     nb::enum_<ForceDim>(m, "ForceDim", R"doc(
         The number of control-vector components a Force occupies
         Options:
          - Linear: A pure point force (e.g. ground contact), no moment
-         - Wrench: A full spatial force (linear + angular), e.g. rotor thrust
-           plus reaction/drag torque
+         - Wrench: A full spatial force (linear + angular)
+         - Thrust: A force along the frame's z axis with a reaction torque
+           about it proportional to the force, e.g. a rotor
         )doc")
       .value("Linear", ForceDim::Linear)
       .value("Wrench", ForceDim::Wrench)
+      .value("Thrust", ForceDim::Thrust)
       .export_values();
 
     nb::class_<Force>(m, "Force", R"doc(
-        A external force added to a model stage via Model.addForce/addWrench.
+        A external force added to a model stage via
+        Model.addForce/addWrench/addThrust.
         )doc")
       .def_ro("frame", &Force::frame, "The frame this force is applied at.")
       .def_ro("force_index",
               &Force::force_index,
-              "Index of this force among those of the same type (force/wrench) "
-              "added at the same stage.")
-      .def_ro("dim", &Force::dim, "The number of components this force has.");
+              "Index of this force among those of the same type "
+              "(force/wrench/thrust) added at the same stage.")
+      .def_ro("dim", &Force::dim, "The number of components this force has.")
+      .def_ro("torque_coeff",
+              &Force::torque_coeff,
+              "Thrust only: reaction torque about the frame's z axis per unit "
+              "of thrust, signed by the rotor's spin direction.");
+
+    nb::class_<StageForces>(m, "StageForces", R"doc(
+        The external forces of a stage, one list per dimension, in the order
+        they appear in the controls: linear forces, then wrenches, then
+        thrusts.
+        )doc")
+      .def(nb::init<>())
+      .def_ro("forces", &StageForces::forces, "The linear forces.")
+      .def_ro("wrenches", &StageForces::wrenches, "The wrenches.")
+      .def_ro("thrusts", &StageForces::thrusts, "The thrusts.")
+      .def("width",
+           &StageForces::width,
+           "Size of the force part of the controls.")
+      .def("offset",
+           &StageForces::offset,
+           nb::arg("force"),
+           "Offset of the given force within the force part of the controls.");
 
     nb::class_<ReferenceFrame> reference_frame(m, "ReferenceFrame", R"doc(
         Reference frame of a predefined cost or constraint
@@ -493,6 +521,7 @@ void bind_Model(nb::module_ &m)
            const double       max_normal_force,
            const double       eq_tol,
            const bool         no_slip,
+           const bool         add_force,
            const std::string &name)
         {
             return std::static_pointer_cast<ContactConstraint>(
@@ -503,6 +532,7 @@ void bind_Model(nb::module_ &m)
                                                      max_normal_force,
                                                      eq_tol,
                                                      no_slip,
+                                                     add_force,
                                                      name));
         },
         nb::keep_alive<0, 1>(),
@@ -512,10 +542,13 @@ void bind_Model(nb::module_ &m)
         nb::arg("max_normal_force") = std::numeric_limits<double>::infinity(),
         nb::arg("eq_tol")           = 0.0,
         nb::arg("no_slip")          = true,
+        nb::arg("add_force")        = true,
         nb::arg("name")             = "",
         R"doc(
         Add a contact constraint for a frame to a stage.
-        This includes adding a force for the contact constraint at that stage.
+        Unless `add_force` is false, this includes adding a force for the
+        contact constraint at that stage; otherwise the stage must already
+        have exactly one linear force on the frame, which the contact uses.
         Unless `no_slip` is false, the constraint also bounds the linear velocity
         of the frame to zero so that it does not slip.
         )doc")
@@ -789,6 +822,39 @@ void bind_Model(nb::module_ &m)
         Only defined if the model was initialized using an XML file.
         For this method to be called, the model must not be finalized.
         )doc")
+      .def(
+        "addThrust",
+        [](Model &self,
+           const uint k,
+           const std::string &frame,
+           const double torque_coeff)
+        {
+            if (self.finalized())
+            {
+                throw std::runtime_error("Model is finalized");
+            }
+            if (!self.xml())
+            {
+                throw std::runtime_error("Model was not loaded from XML");
+            }
+            if (!self.hasFrame(frame))
+            {
+                throw std::runtime_error("Provided frame does not exist");
+            }
+
+            return self.addThrust(k, frame, torque_coeff);
+        },
+        nb::arg("k"),
+        nb::arg("frame"),
+        nb::arg("torque_coeff") = 0.0,
+        R"doc(
+        Add a thrust (ForceDim.Thrust) along a frame's z axis at a stage, e.g.
+        a rotor. The thrust also applies `torque_coeff` times itself as a
+        torque about the same axis, with the sign of the rotor's reaction
+        torque.
+        Only defined if the model was initialized using an XML file.
+        For this method to be called, the model must not be finalized.
+        )doc")
       .def("getTotalForces", &Model::nforces, nb::arg("k"), R"doc(
         Get the current number of forces for a stage.
         Only defined if the model was initialized using an XML file.
@@ -800,6 +866,14 @@ void bind_Model(nb::module_ &m)
       .def("getWrenches", &Model::wrenches, nb::arg("k"), R"doc(
         Get the wrenches of a stage, in the order they appear in the controls
         after the linear forces.
+        )doc")
+      .def("getThrusts", &Model::thrusts, nb::arg("k"), R"doc(
+        Get the thrusts of a stage, in the order they appear in the controls
+        after the wrenches.
+        )doc")
+      .def("getStageForces", &Model::stageForces, nb::arg("k"), R"doc(
+        Get every force of a stage, as getFullAccelerationVector and
+        getActuatedTorqueVector take them.
         )doc")
       .def("getOrderedForceFrames",
            &Model::orderedForceFrames,
@@ -1048,29 +1122,24 @@ void bind_Model(nb::module_ &m)
         [](Model &self,
            ConstVecXRef x,
            ConstVecXRef u,
-           const std::vector<std::shared_ptr<Force>> &forces,
-           const std::vector<std::shared_ptr<Force>> &wrenches)
+           const StageForces &stage_forces)
         {
             if (!self.xml())
             {
                 throw std::runtime_error("Model was not loaded from XML");
             }
-            return self.getFullAccelerationVector(x, u, forces, wrenches);
+            return self.getFullAccelerationVector(x, u, stage_forces);
         },
         nb::arg("x"),
         nb::arg("u"),
-        nb::arg("forces")   = std::vector<std::shared_ptr<Force>> {},
-        nb::arg("wrenches") = std::vector<std::shared_ptr<Force>> {},
+        nb::arg("stage_forces") = StageForces {},
         R"doc(
         Returns the full acceleration vector
         Input:
          - `x`: The model state
          - `u`: The model controls
-         - `forces`: The linear forces the force part of `u` refers to, in
-            order (see `getForces`); only used in Reduced Inverse mode
-         - `wrenches`: The wrenches the force part of `u` refers to, after
-            the linear forces (see `getWrenches`); only used in Reduced
-            Inverse mode
+         - `stage_forces`: The forces the force part of `u` refers to (see
+            `getStageForces`); only used in Reduced Inverse mode
 
         Note: For Inverse dynamics mode, this function is trivial, since it only
         returns the non-force part of the control vector
@@ -1081,8 +1150,7 @@ void bind_Model(nb::module_ &m)
         [](Model &self,
            ConstVecXRef x,
            ConstVecXRef u,
-           const std::vector<std::shared_ptr<Force>> &forces,
-           const std::vector<std::shared_ptr<Force>> &wrenches)
+           const StageForces &stage_forces)
         {
             if (!self.xml())
             {
@@ -1094,21 +1162,18 @@ void bind_Model(nb::module_ &m)
                   "Model is in ForwardDynamics mode, where the controls are "
                   "already the actuated torques");
             }
-            return self.getActuatedTorqueVector(x, u, forces, wrenches);
+            return self.getActuatedTorqueVector(x, u, stage_forces);
         },
         nb::arg("x"),
         nb::arg("u"),
-        nb::arg("forces")   = std::vector<std::shared_ptr<Force>> {},
-        nb::arg("wrenches") = std::vector<std::shared_ptr<Force>> {},
+        nb::arg("stage_forces") = StageForces {},
         R"doc(
         Returns the actuated joint torques that realize the given controls
         Input:
          - `x`: The model state
          - `u`: The model controls
-         - `forces`: The linear forces the force part of `u` refers to, in
-            order (see `getForces`)
-         - `wrenches`: The wrenches the force part of `u` refers to, after
-            the linear forces (see `getWrenches`)
+         - `stage_forces`: The forces the force part of `u` refers to (see
+            `getStageForces`)
 
         The torques come from the inverse dynamics, accounting for the given
         forces. In Reduced Inverse mode, the full acceleration

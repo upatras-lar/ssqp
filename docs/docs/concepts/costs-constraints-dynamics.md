@@ -127,7 +127,7 @@ In C++, `state_only_rows` and `box_rows` overwrite a `std::vector` passed to the
 `FloatingBaseTranslationBound`, `FloatingBaseRotationBound`, `FloatingBasePoseBound`,
 `FloatingBaseLinearVelocityBound`, `FloatingBaseAngularVelocityBound`, `FrameTranslationBound`,
 `FrameTerrainHeightBound`, `FrameRotationBound`, `FramePoseBound`, `FrameLinearVelocityBound`, `FrameAngularVelocityBound`,
-`CenterOfMassBound`. The C++ library additionally defines `ContactConstraint` directly, which
+`CenterOfMassBound`, `ForceBound` (see [Contacts and forces](model.md#contacts-and-forces)). The C++ library additionally defines `ContactConstraint` directly, which
 `Model.addContactConstraint` constructs and wires up for you (friction cone + non-penetration against the model's
 [terrain](terrain.md) + no-slip zero velocity, which `no_slip=False` turns off).
 

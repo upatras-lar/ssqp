@@ -50,7 +50,8 @@ A handful of common robots are baked into the ssqp binary as URDF presets, so th
 model = ssqpy.model.Model(horizon, dt, from_preset=ssqpy.model.Preset.Go2)
 ```
 
-Available presets: `Go2`, `A1`, `Panda`, `G1`, `Talos`, `DoublePendulum` (`ssqpy.model.Preset.NONE` is the default). 
+Available presets: `Go2`, `A1`, `Panda`, `G1`, `Talos`, `DoublePendulum`, `Quadrotor`, `AerialManipulator`
+(`ssqpy.model.Preset.NONE` is the default). 
 Each preset fixes its own `urdf_path` and `free_flyer`, so `from_preset` is mutually exclusive
 with `urdf_path`, `mjcf_path` and `free_flyer`; passing both raises an error.
 
@@ -104,5 +105,30 @@ For XML-based models, `Model.addForce(k, frame)` declares an external force at a
 that both adds a contact constraint (friction cone, non-penetration and, unless `no_slip=False`, a zero linear
 velocity bound on the frame) *and* the associated force in one call; this is the mechanism
 used by legged-robot examples (e.g. Go2, G1) to model foot contacts against the [terrain](terrain.md).
+Pass `add_force=False` to have the contact constraint use a force already added on its frame instead.
+
+Besides linear forces, a stage can have full spatial wrenches, added with `Model.addWrench(k, frame)`, and thrusts,
+added with `Model.addThrust(k, frame, torque_coeff=0.0)`. A thrust is a single control $T$ that applies the force
+$T$ along the frame's $z$ axis and the torque $c\,T$ about it, where $c$ is `torque_coeff`. This models a rotor,
+with $c$ the rotor's reaction torque per unit of thrust, signed by its spin direction. All forces are expressed in
+their frame's local coordinates, and they follow the joint controls in the stage's controls: linear forces first
+(3 entries each), then wrenches (6 each), then thrusts (1 each). `Model.getStageForces(k)` returns them together,
+and its `offset(force)` gives a force's position after the joint controls.
+
+The `Quadrotor` and `AerialManipulator` presets have their rotors as frames `rotor_0` to `rotor_3`, numbered
+counterclockwise from the front left, with a thrust added on each per stage:
+
+```python
+for k in range(horizon):
+    for i, c in enumerate([-0.0152, 0.0152, -0.0152, 0.0152]):
+        thrust = model.addThrust(k, f"rotor_{i}", c)
+        model.addConstraints(k, ssqpy.model.constraints.ForceBound(model, thrust, np.zeros(1), np.full(1, 8.0)))
+```
+
+Rotors 0 and 2 spin counterclockwise, so their reaction torque is negative. Any other drone can be loaded from a URDF
+the same way, with a frame at each rotor whose $z$ axis points along its thrust.
+
+`ForceBound` bounds a force of any kind. It takes either the force itself, or a frame and a `ForceDim`, in which
+case it uses the single force of that kind on the frame, or adds one when `add_force=True`.
 
 See the [Python API reference](../reference/ssqpy/model/index.md) for the full `Model` method list.
