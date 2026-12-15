@@ -90,7 +90,8 @@ int main()
     // For the cost, we pass the custom StageCost object created by getCost
     model.addRunningCost(getCost());
     // Also add a predefined cost of type SquaredControlCost to each
-    // non-terminal stage with arguments nv = 2 and weight = 1e-5
+    // non-terminal stage with weight = 1e-5, on the torque of the single
+    // actuated joint
     model.addRunningCost<costs::SquaredControlCost>(model, 1e-5);
 
     // Add terminal cost with larger weight

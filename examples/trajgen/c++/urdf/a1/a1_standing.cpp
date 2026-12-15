@@ -59,15 +59,15 @@ int main()
     {
         // If only standing on two feet, initial controls for forces should be
         // twice as large
-        init_control     = Eigen::VectorXd::Zero(24);
-        init_control[20] = 6.8705 * 9.81;
-        init_control[23] = 6.8705 * 9.81;
+        init_control     = Eigen::VectorXd::Zero(18);
+        init_control[14] = 6.8705 * 9.81;
+        init_control[17] = 6.8705 * 9.81;
 
         std::unordered_map<std::string, std::vector<Eigen::Vector3d>> forces;
-        forces["FL_foot"].push_back(init_control.segment(18, 3));
-        forces["RR_foot"].push_back(init_control.segment(21, 3));
+        forces["FL_foot"].push_back(init_control.segment(12, 3));
+        forces["RR_foot"].push_back(init_control.segment(15, 3));
 
-        init_control.segment(6, 12) =
+        init_control.head(12) =
           model
             .inverseDynamics(init.head(STATE_SIZE),
                              init.tail(VELOCITY_SIZE),
@@ -78,7 +78,7 @@ int main()
     else
     {
         // For 4 feet, we simply pass 0 (no need for initialization)
-        init_control = Eigen::VectorXd::Zero(30);
+        init_control = Eigen::VectorXd::Zero(24);
     }
 
     Eigen::Vector3d l(-std::numeric_limits<double>::infinity(),

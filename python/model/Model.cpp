@@ -1139,7 +1139,7 @@ void bind_Model(nb::module_ &m)
          - `x`: The model state
          - `u`: The model controls
          - `stage_forces`: The forces the force part of `u` refers to (see
-            `getStageForces`); only used in Reduced Inverse mode
+            `getStageForces`); not used in Inverse mode
 
         Note: For Inverse dynamics mode, this function is trivial, since it only
         returns the non-force part of the control vector

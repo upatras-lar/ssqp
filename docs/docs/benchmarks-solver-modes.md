@@ -76,7 +76,7 @@ above (bounds and dynamics-transition defect), against the shared tolerance of `
 
 | Dynamics Mode | Runtime | Iterations | Final Cost | Constraint Violation |
 | --- | :---: | :---: | :---: | :---: |
-| `ForwardDynamics` | 9.1 s | 64 | 0.0507 | 0.219 |
+| `ForwardDynamics` | 14.6 s | 100 | 0.0510 | 0.215 |
 | `InverseDynamics` | 25.6 s | 282 | 0.0748 | 0.121 |
 | `ReducedInverseDynamics` | 3.4 s | 30 | 0.0527 | 0.124 |
 
@@ -87,7 +87,7 @@ fixed-choreography problem setup as [Go2 Multi Jump](#go2-multi-jump), benchmark
 
 | Dynamics Mode | Runtime | Iterations | Final Cost | Constraint Violation |
 | --- | :---: | :---: | :---: | :---: |
-| `ForwardDynamics` | 59.0 s | 218 | 0.7534 | 0.173 |
+| `ForwardDynamics` | 58.4 s | 246 | 0.7558 | 0.044 |
 | `InverseDynamics` | 338.2 s | 1000\* | 0.8314 | 26.814 |
 | `ReducedInverseDynamics` | 8.0 s | 38 | 0.7539 | 0.097 |
 

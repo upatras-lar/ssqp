@@ -51,15 +51,15 @@ int main()
     init.segment(7, 12) << 0.0, M_PI / 6, -M_PI / 3, 0.0, M_PI / 6, -M_PI / 3,
       0.0, M_PI / 6, -M_PI / 3, 0.0, M_PI / 6, -M_PI / 3;
 
-    Eigen::VectorXd init_control = Eigen::VectorXd::Zero(30);
+    Eigen::VectorXd init_control = Eigen::VectorXd::Zero(24);
+    init_control[14]             = 3.43525 * 9.81;
+    init_control[17]             = 3.43525 * 9.81;
     init_control[20]             = 3.43525 * 9.81;
     init_control[23]             = 3.43525 * 9.81;
-    init_control[26]             = 3.43525 * 9.81;
-    init_control[29]             = 3.43525 * 9.81;
 
-    Eigen::VectorXd init_control_2 = Eigen::VectorXd::Zero(24);
-    init_control_2[20]             = 6.8705 * 9.81;
-    init_control_2[23]             = 6.8705 * 9.81;
+    Eigen::VectorXd init_control_2 = Eigen::VectorXd::Zero(18);
+    init_control_2[14]             = 6.8705 * 9.81;
+    init_control_2[17]             = 6.8705 * 9.81;
 
     // Initialize model
     ssqp::model::Model::Structure model_structure;
@@ -119,7 +119,7 @@ int main()
         // If we are on air, do not add constraints
         else
         {
-            init_controls.push_back(Eigen::VectorXd::Zero(18));
+            init_controls.push_back(Eigen::VectorXd::Zero(12));
         }
     }
 

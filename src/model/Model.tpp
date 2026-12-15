@@ -208,19 +208,13 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
                     dX.bottomRightCorner(ctx->nv, ctx->nv) =
                       MatX::Identity(ctx->nv, ctx->nv) + ddq_dv * _dt;
 
-                    auto dU_ctrl      = dU.bottomLeftCorner(ctx->nv, ctx->nu);
-                    dU_ctrl.noalias() = Minv * _dt;
+                    auto dU_ctrl = dU.bottomLeftCorner(ctx->nv, ctx->nu);
 
-                    uint offset = 0;
-                    if constexpr (FloatingBase)
+                    const uint offset = FloatingBase ? 6 : 0;
+                    for (uint i = 0; i < ctx->nu; ++i)
                     {
-                        dU_ctrl.leftCols<6>().setZero();
-                        offset = 6;
-                    }
-
-                    for (const uint j : ctx->unactuated_joints)
-                    {
-                        dU_ctrl.col(offset + j).setZero();
+                        dU_ctrl.col(i) =
+                          Minv.col(offset + ctx->actuated_joints[i]) * _dt;
                     }
 
                     if constexpr (WithForces)
@@ -265,22 +259,16 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
                     dX.topRightCorner(ctx->nv, ctx->nv).noalias() =
                       _dt * Jint_v * dX.bottomRightCorner(ctx->nv, ctx->nv);
 
-                    auto Gtau = dU.bottomLeftCorner(ctx->nv, ctx->nv);
-                    Gtau      = Minv * _dt;
+                    auto Gtau = dU.bottomLeftCorner(ctx->nv, ctx->nu);
 
-                    uint offset = 0;
-                    if constexpr (FloatingBase)
+                    const uint offset = FloatingBase ? 6 : 0;
+                    for (uint i = 0; i < ctx->nu; ++i)
                     {
-                        Gtau.leftCols<6>().setZero();
-                        offset = 6;
+                        Gtau.col(i) =
+                          Minv.col(offset + ctx->actuated_joints[i]) * _dt;
                     }
 
-                    for (const uint j : ctx->unactuated_joints)
-                    {
-                        Gtau.col(offset + j).setZero();
-                    }
-
-                    dU.topLeftCorner(ctx->nv, ctx->nv).noalias() =
+                    dU.topLeftCorner(ctx->nv, ctx->nu).noalias() =
                       _dt * Jint_v * Gtau;
 
                     if constexpr (WithForces)
@@ -380,7 +368,9 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
           pinocchio_wrapper::modelBounds(_impl,
                                          _bounded_joint_indices,
                                          _bounded_joint_indices_to_config,
-                                         _free_flyer);
+                                         _free_flyer,
+                                         false,
+                                         true);
 
         if (ctx->vel_bound.size())
         {
@@ -390,12 +380,27 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
               ctx->vel_bound;
         }
 
+        // The torque bounds follow, one per actuated joint
+        const uint n = lb.size();
+        lb.conservativeResize(n + _dims.nu);
+        ub.conservativeResize(n + _dims.nu);
+
         if (ctx->tau_bound.size())
         {
-            lb.segment(_bounded_joint_indices.size() + _dims.njoints,
-                       _dims.nu) = -ctx->tau_bound;
-            ub.segment(_bounded_joint_indices.size() + _dims.njoints,
-                       _dims.nu) = ctx->tau_bound;
+            lb.tail(_dims.nu) = -ctx->tau_bound;
+            ub.tail(_dims.nu) = ctx->tau_bound;
+        }
+        else
+        {
+            const auto [lb_effort, ub_effort] =
+              pinocchio_wrapper::modelEffortLimits(_impl);
+
+            const uint offset = FloatingBase ? 6 : 0;
+            for (uint i = 0; i < _dims.nu; ++i)
+            {
+                lb[n + i] = lb_effort[offset + _actuated_joints[i]];
+                ub[n + i] = ub_effort[offset + _actuated_joints[i]];
+            }
         }
     }
     else if constexpr (SM == SolverMode::InverseDynamics ||
@@ -463,14 +468,7 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
 
         if constexpr (!IsTerminal && SM == SolverMode::ForwardDynamics)
         {
-            if constexpr (FloatingBase)
-            {
-                c.tail(nv_reduced) = u.segment(6, nv_reduced);
-            }
-            else
-            {
-                c.tail(nv_reduced) = u.head(nv_reduced);
-            }
+            c.tail(_dims.nu) = u.head(_dims.nu);
         }
     };
 
@@ -514,24 +512,12 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
 
         if constexpr (!IsTerminal && SM == SolverMode::ForwardDynamics)
         {
-            if constexpr (FloatingBase)
-            {
-                dU.block(_bounded_joint_indices.size() + nv_reduced,
-                         6,
-                         nv_reduced,
-                         nv_reduced)
-                  .diagonal()
-                  .array() += 1.0;
-            }
-            else
-            {
-                dU.block(_bounded_joint_indices.size() + nv_reduced,
-                         0,
-                         nv_reduced,
-                         nv_reduced)
-                  .diagonal()
-                  .array() += 1.0;
-            }
+            dU.block(_bounded_joint_indices.size() + nv_reduced,
+                     0,
+                     _dims.nu,
+                     _dims.nu)
+              .diagonal()
+              .array() += 1.0;
         }
     };
 
@@ -578,9 +564,9 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
 
         if constexpr (!IsTerminal && SM == SolverMode::ForwardDynamics)
         {
-            for (uint i = 0; i < nv_reduced; ++i)
+            for (uint i = 0; i < _dims.nu; ++i)
             {
-                out.push_back({ n + nv_reduced + i, offset + i, true });
+                out.push_back({ n + nv_reduced + i, i, true });
             }
         }
     };
@@ -627,9 +613,9 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
           { ctx->stage_constraints_name },
           ndx,
           [this, nv_reduced]()
-          { return _bounded_joint_indices.size() + 2 * nv_reduced; },
+          { return _bounded_joint_indices.size() + nv_reduced + _dims.nu; },
           [this, nv_reduced]()
-          { return _bounded_joint_indices.size() + 2 * nv_reduced; },
+          { return _bounded_joint_indices.size() + nv_reduced + _dims.nu; },
           [lb]() -> const VecX & { return lb; },
           [ub]() -> const VecX & { return ub; },
           innate_constraint_eval,
@@ -822,19 +808,12 @@ Model::_makeStageIDTorqueConstraints(
 template<bool FloatingBase>
 void Model::_forwardDynamicsControls(ConstVecXRef u, VecXRef ctrl) const
 {
-    ctrl = u.head(_dims.nu);
+    const uint offset = FloatingBase ? 6 : 0;
 
-    uint offset = 0;
-
-    if constexpr (FloatingBase)
+    ctrl.setZero();
+    for (uint i = 0; i < _dims.nu; ++i)
     {
-        ctrl.head<6>().setZero();
-        offset = 6;
-    }
-
-    for (const uint j : _unactuated_joints)
-    {
-        ctrl[offset + j] = 0.0;
+        ctrl[offset + _actuated_joints[i]] = u[i];
     }
 }
 
@@ -851,7 +830,7 @@ void Model::_ensureAcceleration(DynamicsCache &cache) const
         ConstVecXRef q = cache.x.head(_dims.nq);
         ConstVecXRef v = cache.x.tail(_dims.nv);
 
-        cache.ctrl.resize(_dims.nu);
+        cache.ctrl.resize(_dims.nv);
         _forwardDynamicsControls<FloatingBase>(cache.u, cache.ctrl);
 
         cache.ddq.resize(_dims.nv);
@@ -969,7 +948,7 @@ void Model::_ensureAccelerationDerivatives(DynamicsCache &cache) const
         ConstVecXRef q = cache.x.head(_dims.nq);
         ConstVecXRef v = cache.x.tail(_dims.nv);
 
-        cache.ctrl.resize(_dims.nu);
+        cache.ctrl.resize(_dims.nv);
         _forwardDynamicsControls<FloatingBase>(cache.u, cache.ctrl);
         const VecX &ctrl = cache.ctrl;
 

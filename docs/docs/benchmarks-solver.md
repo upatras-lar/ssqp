@@ -60,16 +60,16 @@ Using the selector below, you may change the tolerance to view the corresponding
 
 The problems range from Pendubot's long, low-dimensional swing-up to Go2 Frog's short but heavily constrained,
 contact-switching locomotion. Sizes below are per SSQP's own direct-transcription formulation (state = generalized
-position + velocity, control = generalized torque plus one force variable per active contact); a range means the
+position + velocity, control = actuated joint torques plus one force variable per active contact); a range means the
 value changes over the horizon with the contact schedule.
 
 | Problem | Horizon | State Dimension | Control Dimension | Constraints per Stage | NLP size (vars / constraints) |
 | --- | --- | --- | --- | --- | --- |
-| [Pendubot](#pendubot) | 2500  / 2.5s | 4 | 2 | 6 (terminal: 4) | 15,004 / 15,004 |
-| [Go2 Standing](#go2-standing) | 100 / 1s | 37 | 30 | 72 (terminal: 27) | 6,737 / 7,227 |
-| [Go2 Jump](#go2-jump) | 150 / 1.5s | 37 | 18–27\* | 51–78 (terminal: 42) | 9,367 / 10,932 |
-| [Go2 Wheelie](#go2-wheelie) | 200 / 2s | 37 | 24–30\* | 66–84 (terminal: 39) | 12,957 / 15,405 |
-| [Go2 Frog](#go2-frog) | 300 / 3s | 37 | 18–30\* | 48–84 (terminal: 30) | 18,841 / 21,342 |
+| [Pendubot](#pendubot) | 2500  / 2.5s | 4 | 1 | 5 (terminal: 4) | 12,504 / 12,504 |
+| [Go2 Standing](#go2-standing) | 100 / 1s | 37 | 24 | 72 (terminal: 27) | 6,137 / 7,227 |
+| [Go2 Jump](#go2-jump) | 150 / 1.5s | 37 | 12–21\* | 51–78 (terminal: 42) | 8,467 / 10,932 |
+| [Go2 Wheelie](#go2-wheelie) | 200 / 2s | 37 | 18–24\* | 66–84 (terminal: 39) | 11,757 / 15,405 |
+| [Go2 Frog](#go2-frog) | 300 / 3s | 37 | 12–24\* | 48–84 (terminal: 30) | 17,041 / 21,342 |
 | [Panda Circle](#panda-circle) | 400 / 4s | 18 | 9 | 30 (terminal: 21) | 10,818 / 12,021 |
 
 \* Varies with the number of feet in contact at each stage: every active contact adds a 3D force variable to that

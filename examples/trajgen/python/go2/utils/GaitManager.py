@@ -12,8 +12,6 @@ class GaitManager:
     def __init__(
         self,
         model,
-        nq,
-        nv,
         foot_frames,
         swing_cost_height=-1.0,
         max_normal_force=np.inf,
@@ -24,8 +22,6 @@ class GaitManager:
         Initialize GaitManager
 
         :param model: The SSQP model (must not be finalized)
-        :param nq: The configuration size
-        :param nv: The velocity size
         :param foot_frames: Ordered foot frames: [front_left, front_right,
         rear_left, rear_right]
         :param swing_cost_height: Desired height above the terrain for swing
@@ -37,8 +33,6 @@ class GaitManager:
         self.fr_foot = foot_frames[1]
         self.rl_foot = foot_frames[2]
         self.rr_foot = foot_frames[3]
-        self.nq = nq
-        self.nv = nv
         self.swing_cost_height = swing_cost_height
         self.max_normal_force = max_normal_force
         self.contact_equality_tolerance = contact_equality_tolerance
@@ -776,7 +770,7 @@ class GaitManager:
             raise ValueError(f"Invalid cycle steps value {cycle_steps}")
 
     def _getInitControl(self, nforces):
-        init_control = np.zeros(self.nv + 3 * nforces)
+        init_control = np.zeros(self.model.getnu() + 3 * nforces)
 
         for i in range(nforces):
             init_control[-1 - 3 * i] = 15 / nforces

@@ -273,8 +273,6 @@ def generate_go2_walk_problems(n_problems, dynamics_mode, seed=42):
     rng = np.random.default_rng(seed)
 
     # Model Parameters
-    nq = 19
-    nv = 18
     nu = 18
     HORIZON = 300
     dt = 0.01
@@ -390,8 +388,6 @@ def generate_go2_walk_problems(n_problems, dynamics_mode, seed=42):
 
         gait_manager = GaitManager(
             model,
-            nq,
-            nv,
             ["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
             max_normal_force=MAX_NORMAL_FORCE,
             contact_equality_tolerance=FOOT_EQ_TOL,

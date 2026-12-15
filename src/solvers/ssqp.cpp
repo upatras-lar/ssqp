@@ -76,12 +76,13 @@ std::pair<FlatVec, FlatVec> loadTrajectory(const std::string &filepath)
     const bool velocities = properties["solver_mode"] !=
                             model::DM_to_str.at(model::SolverMode::Kinematics);
 
-    // Their first 6 controls act on the base, except in reduced inverse
+    // Their first 6 controls act on the base in kinematics and inverse
     // dynamics
     const uint base =
-      split_state &&
-          properties["solver_mode"] !=
-            model::DM_to_str.at(model::SolverMode::ReducedInverseDynamics)
+      split_state && (properties["solver_mode"] ==
+                        model::DM_to_str.at(model::SolverMode::Kinematics) ||
+                      properties["solver_mode"] ==
+                        model::DM_to_str.at(model::SolverMode::InverseDynamics))
         ? 6
         : 0;
 
@@ -1341,10 +1342,11 @@ bool ssqp::write(const std::string &filepath)
     // States hold no velocities in kinematics
     const bool velocities = solver_mode != model::SolverMode::Kinematics;
 
-    // Their first 6 controls act on the base, except in reduced inverse
+    // Their first 6 controls act on the base in kinematics and inverse
     // dynamics
     const uint base =
-      split_state && solver_mode != model::SolverMode::ReducedInverseDynamics
+      split_state && (solver_mode == model::SolverMode::Kinematics ||
+                      solver_mode == model::SolverMode::InverseDynamics)
         ? 6
         : 0;
 

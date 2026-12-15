@@ -84,7 +84,8 @@ list.
 `SolverMode` selects the NLP formulation used for the dynamics equality constraint:
 
 * **`Kinematics`**: no system dynamics; controls are velocities and the state is the system configuration.
-* **`ForwardDynamics`**: the state is configuration + velocity; controls are torques applied via forward dynamics.
+* **`ForwardDynamics`**: the state is configuration + velocity; controls are torques applied via forward dynamics,
+  one per actuated joint, with no entries for the floating base or the unactuated joints.
 * **`InverseDynamics`**: the state is configuration + velocity; controls are accelerations, with torques (needed to
   produce them) constrained to stay within effort limits. This simplifies the LQR formulation and can be more
   robust than `ForwardDynamics`.

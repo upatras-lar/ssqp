@@ -980,6 +980,82 @@ void jointControlConstraintBoundsFirstControls()
     }
 }
 
+// Forward dynamics controls hold one torque per actuated joint and apply it to
+// that joint, with no entries for the base or the unactuated joints
+void forwardDynamicsControlsAreActuatedTorques()
+{
+    using model::stagewise::predefined::costs::SquaredJointVelocityCost;
+
+    struct Case
+    {
+        model::presets::Preset preset;
+        std::vector<uint>      actuated_joints;
+        uint                   nu, offset;
+    };
+
+    for (const auto &[preset, actuated_joints, nu, offset] : {
+           Case {            model::presets::Preset::Go2,    {}, 12, 6 },
+           Case { model::presets::Preset::DoublePendulum, { 1 },  1, 0 }
+    })
+    {
+        model::Model::Structure structure;
+        structure.from_preset     = preset;
+        structure.solver_mode     = model::SolverMode::ForwardDynamics;
+        structure.actuated_joints = actuated_joints;
+        model::Model model(1, 0.01, structure);
+
+        require(model.nu() == nu,
+                "The controls must hold one torque per actuated joint");
+
+        VecX x(model.nq() + model.nv());
+        x.head(model.nq()) = model.neutralPose();
+        x.tail(model.nv()) = VecX::LinSpaced(model.nv(), -1.0, 1.0);
+        const VecX u       = VecX::LinSpaced(nu, 1.0, 2.0);
+
+        // The joints the controls act on, in order
+        std::vector<uint> joints = actuated_joints;
+        if (joints.empty())
+        {
+            for (uint i = 0; i < nu; ++i)
+            {
+                joints.push_back(i);
+            }
+        }
+
+        VecX tau = VecX::Zero(model.nv());
+        for (uint i = 0; i < nu; ++i)
+        {
+            tau[offset + joints[i]] = u[i];
+        }
+
+        const VecX a = model.getFullAccelerationVector(x, u);
+        require(
+          a.isApprox(
+            model.forwardDynamics(x.head(model.nq()), x.tail(model.nv()), tau)),
+          "The controls must act as torques on the actuated joints");
+
+        // Custom torque bounds take one entry per actuated joint and bound the
+        // controls in order
+        for (uint k = 0; k <= model.dims().horizon; ++k)
+        {
+            model.addCost<SquaredJointVelocityCost>(k, model, 1.0);
+        }
+        model::Model::Config config;
+        config.custom_torque_bounds = VecX::LinSpaced(nu, 3.0, 4.0);
+        model.finalize(config);
+
+        const auto &constraint = model.constraints()[0];
+        require(
+          constraint->upper_bound().tail(nu) == config.custom_torque_bounds &&
+            constraint->lower_bound().tail(nu) == -config.custom_torque_bounds,
+          "The torque bounds must be the custom bounds, in order");
+
+        VecX c;
+        constraint->evaluate(x, u, c);
+        require(c.tail(nu) == u, "The torque rows must hold the controls");
+    }
+}
+
 // A cost built before the model's forces are added must still see them, since
 // the model passes each cost its stage's forces when it's finalized
 void costSeesForcesAddedLater()
@@ -2800,6 +2876,9 @@ void addRegressionTests(TestContainer &tests)
     tests.addTest(std::make_shared<FunctionTest>(
       "Regression_JointControlConstraint_BoundsFirstControls",
       jointControlConstraintBoundsFirstControls));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Regression_ForwardDynamics_ControlsAreActuatedTorques",
+      forwardDynamicsControlsAreActuatedTorques));
     tests.addTest(
       std::make_shared<FunctionTest>("Regression_Cost_SeesForcesAddedLater",
                                      costSeesForcesAddedLater));

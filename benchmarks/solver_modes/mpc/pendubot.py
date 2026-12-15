@@ -89,7 +89,7 @@ mode_map = {
 
 ALL_MODES = args.dynamics_mode == "all"
 nu = {
-    ssqpy.model.SolverMode.ForwardDynamics: 2,
+    ssqpy.model.SolverMode.ForwardDynamics: 1,
     ssqpy.model.SolverMode.InverseDynamics: 2,
     ssqpy.model.SolverMode.ReducedInverseDynamics: 1,
 }

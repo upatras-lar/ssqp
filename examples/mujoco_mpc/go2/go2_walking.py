@@ -660,7 +660,9 @@ with mujoco.viewer.launch_passive(mjmodel, mjdata) as viewer:
                 xk = ssqp_to_mujoco_state(x.stage(1))
 
                 if dynamics_mode == ssqpy.model.SolverMode.ForwardDynamics:
-                    uk = ssqp_to_mujoco_control(u.stage(0))
+                    uk = ssqp_to_mujoco_control(
+                        np.hstack((np.zeros(6), u.stage(0)[:nu]))
+                    )
                 elif (
                     dynamics_mode
                     == ssqpy.model.SolverMode.ReducedInverseDynamics

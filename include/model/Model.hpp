@@ -641,7 +641,7 @@ class Model
      *  - `x`: The model state
      *  - `u`: The model controls
      *  - `stage_forces`: The forces the force part of `u` refers to (see
-     *     stageForces); only used in ReducedInverseDynamics mode
+     *     stageForces); not used in InverseDynamics mode
      *
      * Note: For InverseDynamics mode, this function is trivial, since it only
      * returns the non-force part of the control vector
@@ -821,9 +821,9 @@ class Model
     template<bool FloatingBase, bool WithForces, SolverMode SM>
     void _ensureAccelerationDerivatives(DynamicsCache &cache) const;
 
-    // Writes the non-force part of the controls with the unactuated entries
-    // zeroed, as ForwardDynamics applies them, to ctrl, which must already be
-    // sized (nu)
+    // Writes the joint torques the non-force part of the controls applies in
+    // ForwardDynamics, zero on the base and the unactuated joints, to ctrl,
+    // which must already be sized (nv)
     template<bool FloatingBase>
     void _forwardDynamicsControls(ConstVecXRef u, VecXRef ctrl) const;
 
@@ -902,7 +902,6 @@ class Model
      *  - `force_width`: The size of the force part of the controls for this
      *     stage, i.e. `stage_forces.width()`
      *  - `actuated_joints`: Vector of indices of joints that are actuated
-     *  - `unactuated_joints`: Complement vector of `actuated_joints`
      *  - `floating_base`: Whether the model has a floating base for this stage
      */
     struct _StageDynamicsContext
@@ -911,7 +910,7 @@ class Model
         VecX              init_state;
         VecX              init_control;
         uint              nq, nv, nu, force_width;
-        std::vector<uint> actuated_joints, unactuated_joints;
+        std::vector<uint> actuated_joints;
         std::string       stage_dynamics_name;
     };
 

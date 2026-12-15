@@ -130,7 +130,6 @@ model = ssqpy.model.Model(
 )
 
 nq = model.getnq()
-nv = model.getnv()
 nu = model.getnu()
 
 
@@ -215,12 +214,10 @@ model.addConstraints(
     ),
 )
 
-# Create a `GaitManager`, passing the model, the configuration and velocity
-# sizes and the ordered frames for each of the 4 feet
+# Create a `GaitManager`, passing the model and the ordered frames for each of
+# the 4 feet
 gait_manager = GaitManager(
     model,
-    nq,
-    nv,
     ["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
     max_normal_force=80,
     contact_equality_tolerance=0.01,

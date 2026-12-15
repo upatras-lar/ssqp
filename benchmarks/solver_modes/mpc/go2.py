@@ -141,7 +141,7 @@ def run(dynamics_mode):
             )
             sim_ctrl[6:] = torques[6:]
         else:
-            sim_ctrl[6:] = control[6:]
+            sim_ctrl[6:] = control
 
         print(sim_ctrl)
 

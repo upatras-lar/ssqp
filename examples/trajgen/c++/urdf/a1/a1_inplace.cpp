@@ -94,15 +94,15 @@ int main()
     std::vector<Eigen::VectorXd> init_controls;
     Eigen::VectorXd              init_control_4, init_control_2;
 
-    init_control_4     = Eigen::VectorXd::Zero(30);
+    init_control_4     = Eigen::VectorXd::Zero(24);
+    init_control_4[14] = 3.43525 * 9.81;
+    init_control_4[17] = 3.43525 * 9.81;
     init_control_4[20] = 3.43525 * 9.81;
     init_control_4[23] = 3.43525 * 9.81;
-    init_control_4[26] = 3.43525 * 9.81;
-    init_control_4[29] = 3.43525 * 9.81;
 
-    init_control_2     = Eigen::VectorXd::Zero(24);
-    init_control_2[20] = 6.8705 * 9.81;
-    init_control_2[23] = 6.8705 * 9.81;
+    init_control_2     = Eigen::VectorXd::Zero(18);
+    init_control_2[14] = 6.8705 * 9.81;
+    init_control_2[17] = 6.8705 * 9.81;
 
     addStandingPhase(STANDING_STEPS, init_control_4, model, init_controls);
 

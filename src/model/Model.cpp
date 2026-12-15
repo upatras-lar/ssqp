@@ -134,7 +134,9 @@ Model::Model(uint horizon, double dt, const Model::Structure &structure)
         std::tie(_dims.nq, _dims.nv) =
           pinocchio_wrapper::modelDimensions(_impl);
         _dims.nu = _dims.nv;
-        if (_solver_mode == SolverMode::ReducedInverseDynamics && _free_flyer)
+        if ((_solver_mode == SolverMode::ForwardDynamics ||
+             _solver_mode == SolverMode::ReducedInverseDynamics) &&
+            _free_flyer)
         {
             _dims.nu -= 6;
         }
@@ -623,8 +625,8 @@ void Model::_buildXMLDynamics(const Config &config)
         nv_act -= 6;
     }
 
-    // Dynamics generation below masks unactuated joints directly from
-    // _actuated_joints/_unactuated_joints (via the stage context)
+    // Dynamics generation below maps the controls to the joints directly from
+    // _actuated_joints (via the stage context)
     if (_actuated_joints.size() != _dims.njoints)
     {
         if (_actuated_joints.size() > nv_act)
@@ -709,7 +711,6 @@ void Model::_buildXMLDynamics(const Config &config)
     ctx.nv                = _dims.nv;
     ctx.nu                = _dims.nu;
     ctx.actuated_joints   = _actuated_joints;
-    ctx.unactuated_joints = _unactuated_joints;
 
     auto ct_floating_base = to_compile_time(_free_flyer);
     auto ct_true          = to_compile_time(true);
@@ -1110,12 +1111,17 @@ void Model::setActuatedJoints(const std::vector<uint> &actuated_joints)
     _actuated_joints.clear();
     _unactuated_joints.clear();
 
+    // The controls of these modes hold one entry per actuated joint, so their
+    // indices count the joints' tangent entries after the base
+    const bool reduced_controls =
+      _solver_mode == SolverMode::ForwardDynamics ||
+      _solver_mode == SolverMode::ReducedInverseDynamics;
+    const uint indices =
+      reduced_controls ? _dims.nv - (_free_flyer ? 6 : 0) : _dims.njoints;
+
     if (actuated_joints.empty())
     {
-        for (uint j = 0; j < (_solver_mode == SolverMode::ReducedInverseDynamics
-                                ? _dims.nu
-                                : _dims.njoints);
-             ++j)
+        for (uint j = 0; j < indices; ++j)
         {
             _actuated_joints.push_back(j);
         }
@@ -1138,19 +1144,19 @@ void Model::setActuatedJoints(const std::vector<uint> &actuated_joints)
           _actuated_joints.end());
     }
 
-    if (_solver_mode == ReducedInverseDynamics && !_actuated_joints.empty())
+    if (reduced_controls)
     {
         _dims.nu = _actuated_joints.size();
     }
 
-    std::vector<bool> is_actuated(_dims.njoints, false);
+    std::vector<bool> is_actuated(indices, false);
 
     for (uint i = 0; i < _actuated_joints.size(); ++i)
     {
         is_actuated[_actuated_joints[i]] = true;
     }
 
-    for (uint j = 0; j < _dims.njoints; ++j)
+    for (uint j = 0; j < indices; ++j)
     {
         if (!is_actuated[j])
         {
@@ -1629,22 +1635,30 @@ VecX Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u,
 void Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
                                       const StageForces &stage_forces) const
 {
+    auto ct_floating_base = to_compile_time(_free_flyer);
+    auto ct_with_forces   = to_compile_time(!stage_forces.empty());
+
     switch (_solver_mode)
     {
-    default:
     case SolverMode::ForwardDynamics:
-        forwardDynamics(x.head(_dims.nq),
-                        x.tail(_dims.nv),
-                        u.head(_dims.nv),
-                        a);
+        std::visit(
+          [this, &x, &u, &a, &stage_forces](auto fb, auto wf)
+          {
+              DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
+              _ensureAcceleration<fb.value,
+                                  wf.value,
+                                  SolverMode::ForwardDynamics>(cache);
+
+              a = cache.ddq;
+          },
+          ct_floating_base,
+          ct_with_forces);
         return;
+    default:
     case SolverMode::InverseDynamics:
         a = u.head(_dims.nv);
         return;
     case SolverMode::ReducedInverseDynamics:
-        auto ct_floating_base = to_compile_time(_free_flyer);
-        auto ct_with_forces   = to_compile_time(!stage_forces.empty());
-
         std::visit(
           [this, &x, &u, &a, &stage_forces](auto fb, auto wf)
           {
