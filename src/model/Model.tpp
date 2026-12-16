@@ -1193,11 +1193,16 @@ void Model::_calculateReducedInverseFullAccelerationDerivatives(
     auto da_daj_unact = da_daj_reordered.topRows(n_unact);
     da_dq_unact       = Muu_ldlt.solve(dtau_dq_unact);
     da_dv_unact       = Muu_ldlt.solve(dtau_dv_unact);
-    da_daj_unact      = Muu_ldlt.solve(Muj);
     da_dq_unact       = -da_dq_unact;
     da_dv_unact       = -da_dv_unact;
-    da_daj_unact      = -da_daj_unact;
-    da_daj_reordered.bottomRows(nu).setIdentity();
+    // Eigen's solve dereferences the data of an empty right-hand side, which
+    // models without actuated joints would pass
+    if (nu > 0)
+    {
+        da_daj_unact = Muu_ldlt.solve(Muj);
+        da_daj_unact = -da_daj_unact;
+        da_daj_reordered.bottomRows(nu).setIdentity();
+    }
 
     if constexpr (WithForces)
     {

@@ -1565,8 +1565,10 @@ void wrenchRotatesFloatingBody()
 }
 
 // Writing a solver's trajectory to a file and loading it back must give the
-// same states and controls
-void requireTrajectoryRoundTrip(model::Model &model, const std::string &label)
+// same states and controls. Each test passes its own file name, since the
+// tests run in parallel
+void requireTrajectoryRoundTrip(model::Model &model, const std::string &label,
+                                const std::string &file_name)
 {
     solvers::ssqp::Params params;
     params.max_iter = 0;
@@ -1577,8 +1579,7 @@ void requireTrajectoryRoundTrip(model::Model &model, const std::string &label)
     solver.solve(guess);
 
     const std::string path =
-      (std::filesystem::temp_directory_path() / "ssqp_trajectory_test.json")
-        .string();
+      (std::filesystem::temp_directory_path() / file_name).string();
     require(solver.write(path), label + ": the trajectory must be writable");
     const auto [x, u] = solvers::loadTrajectory(path);
     std::filesystem::remove(path);
@@ -1601,7 +1602,8 @@ void requireTrajectoryRoundTrip(model::Model &model, const std::string &label)
 
 // Trajectory files keep the states and controls of fixed and floating base
 // models, with continuous joints and with every kind of force
-void trajectoryFileRoundTrip(const model::SolverMode mode)
+void trajectoryFileRoundTrip(const model::SolverMode mode,
+                             const std::string      &suffix)
 {
     using namespace model::stagewise::predefined::costs;
 
@@ -1637,9 +1639,14 @@ void trajectoryFileRoundTrip(const model::SolverMode mode)
             }
         }
 
+        // A configuration error cost, since joint angle costs cannot take
+        // continuous joints
+        const VecX neutral = model.neutralPose();
+        const VecX joints =
+          free_flyer ? neutral.tail(model.nq() - 7).eval() : neutral;
         for (uint k = 0; k <= 2; ++k)
         {
-            model.addCost<SquaredJointAngleCost>(k, model, 1.0);
+            model.addCost<SquaredConfigurationErrorCost>(k, model, joints, 1.0);
             if (k < 2) model.addCost<SquaredControlCost>(k, model, 1.0);
         }
 
@@ -1652,17 +1659,17 @@ void trajectoryFileRoundTrip(const model::SolverMode mode)
             return v;
         };
 
-        const uint state_size = mode == model::SolverMode::Kinematics
-                                  ? model.nq()
-                                  : model.nq() + model.nv();
-        const uint width =
-          mode == model::SolverMode::Kinematics ? 0 : 3 + 6 + 1;
+        const bool with_velocity = mode != model::SolverMode::Kinematics;
+        const uint width         = with_velocity ? 3 + 6 + 1 : 0;
 
         model::Model::Config config;
         for (uint k = 0; k <= 2; ++k)
         {
-            VecX x = random(state_size);
-            if (free_flyer) x.segment(3, 4).normalize();
+            // Stepping away from the neutral pose keeps quaternions and
+            // continuous joints normalized
+            VecX x(with_velocity ? model.nq() + model.nv() : model.nq());
+            model.integrate(neutral, random(model.nv()), x.head(model.nq()));
+            if (with_velocity) x.tail(model.nv()) = random(model.nv());
             config.init_states.push_back(x);
         }
         for (uint k = 0; k < 2; ++k)
@@ -1677,7 +1684,9 @@ void trajectoryFileRoundTrip(const model::SolverMode mode)
         }
         model.finalize(config);
 
-        requireTrajectoryRoundTrip(model, urdf_path);
+        requireTrajectoryRoundTrip(model,
+                                   urdf_path,
+                                   "ssqp_trajectory_test_" + suffix + ".json");
     }
 }
 
@@ -1685,7 +1694,9 @@ void trajectoryFileRoundTrip(const model::SolverMode mode)
 void customTrajectoryFileRoundTrip()
 {
     auto model = integratorProblem(3, 0.7);
-    requireTrajectoryRoundTrip(*model, "Integrator");
+    requireTrajectoryRoundTrip(*model,
+                               "Integrator",
+                               "ssqp_trajectory_test_Custom.json");
 }
 
 // A drone preset flies from hover at the origin to a point and stops there
@@ -2915,7 +2926,8 @@ void addRegressionTests(TestContainer &tests)
     {
         tests.addTest(std::make_shared<FunctionTest>(
           std::string("Regression_TrajectoryFile_RoundTrip_") + suffix,
-          [mode = mode] { trajectoryFileRoundTrip(mode); }));
+          [mode = mode, suffix = std::string(suffix)]
+          { trajectoryFileRoundTrip(mode, suffix); }));
     }
     tests.addTest(std::make_shared<FunctionTest>(
       "Regression_TrajectoryFile_RoundTrip_Custom",

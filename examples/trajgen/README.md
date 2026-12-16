@@ -364,7 +364,7 @@ The LimX Tron2, in its legged (sole foot) configuration, walks forward, with alt
 
 ### Drones
 
-Both examples use a drone preset and add a thrust on each of its four rotors, bounded below by zero, with a reaction torque about the rotor axis signed by its spin direction. They run in any of the three dynamics modes. With `admm`, the inverse dynamics mode can stop at the iteration limit, while `hpipm` and `piqp` converge in all three.
+These examples use a drone preset and add a thrust on each of its four rotors, bounded below by zero, with a reaction torque about the rotor axis signed by its spin direction. They run in any of the three dynamics modes, and `hpipm` and `piqp` converge in all three, except for the spin, which stops at the iteration limit in forward dynamics. With `admm`, the inverse dynamics mode can stop at the iteration limit, and the spin stops there in every mode.
 
 #### `python/drone/quadrotor_flight.py`
 
@@ -385,6 +385,17 @@ A quadrotor carrying a 6-DOF arm flies to a hover point and reaches a target ahe
 |---|---|
 | `-b`, `--base-target` | The point to hover at (default 0.5 0.0 0.8) |
 | `-e`, `--ee-target` | The point to reach with the end effector (default 0.9 0.0 0.6) |
+| `-m`, `--solver-mode` | `forward`, `inverse` or `reduced` inverse dynamics (default `reduced`) |
+| `-o`, `--output` | Output JSON file |
+| `-q`, `--qp-solver` | QP solver used at each SSQP iteration, `admm`, `hpipm` or `piqp` (default `piqp`) |
+
+#### `python/drone/aerial_manipulator_spin.py`
+
+The aerial manipulator starts hovering with its arm hanging down and has 3 s to move the end effector to a point. It then turns a full turn about the vertical axis over 12 s, while a constraint keeps the end effector on the point. The base's linear velocity is weighted about as much as the arm's motion, so the two share the reach: for a point above the drone, the base climbs part of the way and the arm bends up to cover the rest.
+
+| Parameter | Description |
+|---|---|
+| `-p`, `--point` | The point to hold the end effector on (default 0.5 0.0 0.6) |
 | `-m`, `--solver-mode` | `forward`, `inverse` or `reduced` inverse dynamics (default `reduced`) |
 | `-o`, `--output` | Output JSON file |
 | `-q`, `--qp-solver` | QP solver used at each SSQP iteration, `admm`, `hpipm` or `piqp` (default `piqp`) |
