@@ -23,6 +23,7 @@ from unitree_sdk2py.go2.sport.sport_client import SportClient
 
 import kinematic_walk_model
 import dynamic_walk_model as dwm
+import dynamic_walk_model_cpp as dwm_cpp
 import elevation_map as em
 
 from mujoco_mpc.go2.go2_controllers.joystick import Controller
@@ -157,9 +158,15 @@ class CustomGo2Controller:
         use_map=True,
         show_rate=False,
         stick_gate=0.0,
+        cpp_controller=False,
+        domain=0,
     ):
         # Task to switch to once the robot is standing
         self.walk_task = walk_task
+        # Whether the dynamic walk runs its controller, and the map process its
+        # map, in C++ (dynamic_walk_model_cpp, elevation_map_cpp) rather than
+        # in Python
+        self.cpp_controller = cpp_controller
         # Whether the dynamic walk reads the LIDAR map at all, rather than
         # planning on a horizontal plane at the height its feet touched down at
         self.use_map = use_map
@@ -178,6 +185,9 @@ class CustomGo2Controller:
             self.mapper_command.append("--view")
         if map_save:
             self.mapper_command += ["--save", map_save]
+        if cpp_controller:
+            self.mapper_command.append("--cpp")
+        self.mapper_command += ["--domain", str(domain)]
         # The map process runs when the walk uses the map or the map is shown
         # or saved
         self.run_mapper = use_map or map_view or bool(map_save)
@@ -534,6 +544,17 @@ class CustomGo2Controller:
         self.maps_read = 0
         self.shared_poses.restart()
 
+        # The C++ controller looks the edge distances up in a grid of its own,
+        # which _syncEdgeGrid keeps in step with what _edgeDistance returns,
+        # rather than calling back into Python for each
+        if self.cpp_controller:
+            create_controller = dwm_cpp.create_controller
+            self.edge_grid = dwm_cpp.create_edge_grid(em.MAP_RESOLUTION)
+            edge_distance = self.edge_grid
+        else:
+            create_controller = dwm.create_controller
+            self.edge_grid = None
+            edge_distance = self._edgeDistance
         (
             self.model,
             self.mpc_controller,
@@ -547,11 +568,11 @@ class CustomGo2Controller:
             self.lifted,
             self.lift_pending,
             self.set_down,
-        ) = dwm.create_controller(
+        ) = create_controller(
             self._measuredState()[0],
             SIMULATION,
             self.terrain,
-            self._edgeDistance,
+            edge_distance,
             self.use_map,
         )
 
@@ -706,9 +727,11 @@ class CustomGo2Controller:
         if ground is not None and not self.flat_terrain:
             self.terrain.set_heights(np.full((2, 2), ground))
             self.flat_terrain = True
+            self._syncEdgeGrid()
         elif ground is None and self.flat_terrain:
             self.terrain.set_heights(*self.terrain_heights)
             self.flat_terrain = False
+            self._syncEdgeGrid()
 
         if not self.use_map:
             return
@@ -732,6 +755,17 @@ class CustomGo2Controller:
         if not self.flat_terrain:
             self.terrain.set_heights(*self.terrain_heights)
         self.edges = (edges, x0, y0)
+        self._syncEdgeGrid()
+
+    def _syncEdgeGrid(self):
+        # Gives the C++ controller's edge grid the edges _edgeDistance would
+        # look up, none while the terrain is flat
+        if self.edge_grid is None:
+            return
+        if self.edges is None or self.flat_terrain:
+            self.edge_grid.clear()
+        else:
+            self.edge_grid.set(*self.edges)
 
     def _edgeDistance(self, x, y):
         # Distance from (x, y) to the nearest edge in the latest map, taking
@@ -1005,6 +1039,22 @@ def parse_args():
         "(default: 0)",
     )
 
+    parser.add_argument(
+        "--cpp",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Whether the dynamic walk runs its controller, and the map process "
+        "its map, in C++, which needs ssqpy built with "
+        "SSQP_BUILD_GO2_CONTROLLER",
+    )
+
+    parser.add_argument(
+        "--domain",
+        type=int,
+        default=0,
+        help="The DDS domain of the robot or simulator (default: 0)",
+    )
+
     args = parser.parse_args()
     if not 0.0 <= args.stick_gate < 1.0:
         parser.error("--stick-gate must be at least 0 and below 1")
@@ -1019,7 +1069,7 @@ if __name__ == "__main__":
         SIMULATION_INTERFACE if SIMULATION else ROBOT_INTERFACE
     )
 
-    ChannelFactoryInitialize(0, interface)
+    ChannelFactoryInitialize(args.domain, interface)
 
     custom = CustomGo2Controller(
         interface,
@@ -1029,6 +1079,8 @@ if __name__ == "__main__":
         args.map,
         args.rate,
         args.stick_gate,
+        args.cpp,
+        args.domain,
     )
     custom.start()
 

@@ -35,6 +35,7 @@ option(SSQP_DISABLE_LOGGING "Add -DDISABLE_LOGGING compile flag" OFF)
 option(SSQP_BUILD_EXAMPLES "Build example executables" OFF)
 option(SSQP_BUILD_TESTS "Build tests" ${PROJECT_IS_TOP_LEVEL})
 option(SSQP_BUILD_PYTHON "Build the Python extension" ${PROJECT_IS_TOP_LEVEL})
+option(SSQP_BUILD_GO2_CONTROLLER "Add the go2 dynamic walk controller and elevation map of examples/real_mpc/go2 to the Python extension" OFF)
 option(SSQP_ENABLE_SANITIZERS "Enable address, undefined-behavior, and leak checks" OFF)
 
 # If set, link against a prebuilt Pinocchio package (as produced by the
@@ -257,10 +258,21 @@ if(SSQP_BUILD_PYTHON)
     include(VendorNanobind)
 
     file(GLOB_RECURSE BINDINGS_SOURCES "python/*.cpp")
+    if(SSQP_BUILD_GO2_CONTROLLER)
+        file(GLOB GO2_CONTROLLER_SOURCES "examples/real_mpc/go2/cpp/*.cpp")
+        list(APPEND BINDINGS_SOURCES ${GO2_CONTROLLER_SOURCES})
+        # nanobind builds the module for size (-Os), but the controller and the
+        # map run in the control loop
+        set_source_files_properties(${GO2_CONTROLLER_SOURCES} PROPERTIES
+            COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-O3>")
+    endif()
     # Uses the stable ABI on Python 3.12+ when Development.SABIModule was found
     # above, so one wheel covers later versions
     nanobind_add_module(ssqpy STABLE_ABI ${BINDINGS_SOURCES})
     target_link_libraries(ssqpy PRIVATE ssqp)
+    if(SSQP_BUILD_GO2_CONTROLLER)
+        target_compile_definitions(ssqpy PRIVATE SSQP_WITH_GO2_CONTROLLER)
+    endif()
 
     set_target_properties(ssqpy PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bindings"

@@ -4,9 +4,9 @@ The controller runs this script as a process of its own, so that mapping
 does not hold up its threads. It builds the map from rt/utlidar/cloud and the
 controller's state estimate (shared memory), and shares the latest height grid
 back through shared memory. It stops when terminated or when the controller
-exits
+exits. With --cpp the map is built in C++ (elevation_map_cpp)
 
-  python lidar_map.py interface [--view] [--save file.rrd]
+  python lidar_map.py interface [--view] [--save file.rrd] [--cpp] [--domain N]
 """
 
 import argparse
@@ -24,6 +24,7 @@ from unitree_sdk2py.core.channel import (
 from unitree_sdk2py.idl.sensor_msgs.msg.dds_ import PointCloud2_
 
 import elevation_map as em
+import elevation_map_cpp
 
 
 class Viewer:
@@ -127,19 +128,21 @@ class Viewer:
         return ((1 - s) * low + s * high).astype(np.uint8)
 
 
-def run_mapper(interface, view=False, save=None):
+def run_mapper(interface, view=False, save=None, cpp=False, domain=0):
     """Maps until terminated or until the process that started it exits
 
     The controller's poses block (em.POSES_NAME) must exist already. view
-    opens a Rerun viewer, and save records to that .rrd file
+    opens a Rerun viewer, save records to that .rrd file, cpp builds the map
+    in C++, and domain is the DDS domain the LIDAR publishes on
     """
+    maps = elevation_map_cpp if cpp else em
     # The controller stops it, so leave Ctrl-C to the controller, and leave
     # through the cleanup below when terminated
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     parent = os.getppid()
 
-    ChannelFactoryInitialize(0, interface)
+    ChannelFactoryInitialize(domain, interface)
 
     poses = em.SharedPoses(em.POSES_NAME)
     poses_since = 0
@@ -170,8 +173,8 @@ def run_mapper(interface, view=False, save=None):
             restarted = latest != restarts
             if restarted:
                 restarts = latest
-                history = em.PoseHistory()
-                mapper = em.Mapper(history)
+                history = maps.PoseHistory()
+                mapper = maps.Mapper(history)
                 poses_since = max(poses_since, first)
             points, offsets = em.decode_cloud(msg)
             times = received - em.CLOUD_DELAY + offsets
@@ -203,12 +206,12 @@ def run_mapper(interface, view=False, save=None):
                 continue
             height, _, x0, y0 = mapper.map.grid()
             known = height[~np.isnan(height)]
-            filled = em.fill_holes(
+            filled = maps.fill_holes(
                 height, np.median(known) if known.size else 0.0
             )
-            filled = em.smooth(em.despeckle(filled))
-            edges = em.edge_distance(filled, em.unseen(height))
-            filled = em.pin_to_feet(filled, mapper.stance_bottoms, x0, y0)
+            filled = maps.smooth(maps.despeckle(filled))
+            edges = maps.edge_distance(filled, maps.unseen(height))
+            filled = maps.pin_to_feet(filled, mapper.stance_bottoms, x0, y0)
             shared.write(filled, edges, x0, y0, received)
             if viewer is not None:
                 viewer.log(received, world, height, filled, x0, y0, history)
@@ -227,5 +230,14 @@ if __name__ == "__main__":
         "--view", action="store_true", help="show the map in a Rerun viewer"
     )
     parser.add_argument("--save", help="save the map to this Rerun .rrd file")
+    parser.add_argument(
+        "--cpp",
+        action="store_true",
+        help="build the map in C++, which needs ssqpy built with "
+        "SSQP_BUILD_GO2_CONTROLLER",
+    )
+    parser.add_argument(
+        "--domain", type=int, default=0, help="DDS domain (default: 0)"
+    )
     args = parser.parse_args()
-    run_mapper(args.interface, args.view, args.save)
+    run_mapper(args.interface, args.view, args.save, args.cpp, args.domain)

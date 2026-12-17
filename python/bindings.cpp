@@ -10,6 +10,9 @@ namespace nb = nanobind;
 
 void bind_model(nb::module_ &);
 void bind_solvers(nb::module_ &);
+#ifdef SSQP_WITH_GO2_CONTROLLER
+void bind_go2(nb::module_ &);
+#endif
 
 NB_MODULE(ssqpy, m)
 {
@@ -63,6 +66,14 @@ NB_MODULE(ssqpy, m)
 
     bind_model(model);
     bind_solvers(solvers);
+
+#ifdef SSQP_WITH_GO2_CONTROLLER
+    auto go2 = m.def_submodule("go2", R"doc(
+        Submodule containing the go2 dynamic walk controller and elevation map of
+        examples/real_mpc/go2, built with SSQP_BUILD_GO2_CONTROLLER.
+        )doc");
+    bind_go2(go2);
+#endif
 }
 }
 }
