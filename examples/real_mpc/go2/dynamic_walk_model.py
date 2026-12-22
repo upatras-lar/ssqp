@@ -216,6 +216,10 @@ YAW_RATE = 0.5
 MAX_TERRAIN_PITCH = 0.6
 MAX_TERRAIN_ROLL = 0.3
 
+# Terrain tilts below this angle are taken as noise in the map and ignored.
+# The base takes on the full tilt from twice this angle, fading in between
+MIN_TERRAIN_TILT = 0.05
+
 # Small jump in place, started by pressing the jump button while standing
 # level with the command at rest. The base crouches, pushes off, flies with all
 # feet in the air, absorbs the landing and rises back to its height over
@@ -1421,9 +1425,19 @@ def create_controller(
         ]
         slope = np.linalg.lstsq(tilt_fit, heights, rcond=None)[0]
         pitch, roll = np.arctan(slope[1:])
+
+        def ignore_small_tilt(a):
+            return np.sign(a) * min(
+                abs(a), 2.0 * max(abs(a) - MIN_TERRAIN_TILT, 0.0)
+            )
+
         return (
-            np.clip(pitch, -MAX_TERRAIN_PITCH, MAX_TERRAIN_PITCH),
-            np.clip(roll, -MAX_TERRAIN_ROLL, MAX_TERRAIN_ROLL),
+            ignore_small_tilt(
+                np.clip(pitch, -MAX_TERRAIN_PITCH, MAX_TERRAIN_PITCH)
+            ),
+            ignore_small_tilt(
+                np.clip(roll, -MAX_TERRAIN_ROLL, MAX_TERRAIN_ROLL)
+            ),
         )
 
     # Points of the patch around a foothold, relative to it

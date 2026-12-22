@@ -44,6 +44,8 @@ Our solver was also used in the [4th AI Olympics](https://ai-olympics.dfki-breme
 [cloud pendulum platform](https://cloudpendulum.m2.chalmers.se/onboarding/index.html): a real double pendulum that participants control remotely, with their controllers running on the
 computing resources the platform provides, rather than on their own hardware.
 
+### Adapting the Controller
+
 Taking part meant adapting the same pendulum MPC code shown above to that setting. The platform's computing
 resources are more limited than those of the machine we use with our own pendulums, so the problem had to be
 formulated in an easier form that could still be solved in real time, and then retuned for the platform's pendulum.
@@ -62,12 +64,16 @@ A Franka Emika Panda moving its end effector to a target position, in two runs o
 [`models.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/panda/models.py), served by [`controller_server.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/panda/controller_server.py) to the robot's
 [`hardware.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/panda/hardware.py) client.
 
-* **Unconstrained.** The end effector goes to the target and holds it. When the robot is pushed, it recovers and
-  returns to the target.
-* **Constrained.** The model bounds the end effector to a half space along one axis, and the target lies beyond that
-  bound, so it cannot be reached. The end effector gets as close to the target as the constraint allows, and stays
-  there. Pushes are recovered from as well, and this includes a push towards the target, into the disallowed
-  region: once released, the end effector returns to the allowed side of the constraint.
+### Unconstrained
+
+The end effector goes to the target and holds it. When the robot is pushed, it recovers and returns to the target.
+
+### Constrained
+
+The model bounds the end effector to a half space along one axis, and the target lies beyond that bound, so it
+cannot be reached. The end effector gets as close to the target as the constraint allows, and stays there. Pushes
+are recovered from as well, and this includes a push towards the target, into the disallowed region: once released,
+the end effector returns to the allowed side of the constraint.
 
 The constraint is a plain bound added to the MPC problem, like the one in the simulated
 [obstacle avoidance demo](gallery-simulated-mpc.md#panda-obstacle-avoidance), so no part of the controller is
@@ -83,7 +89,9 @@ The Go2 trotting over bars, a step, stairs, a slope and rough terrain, with the 
 is not the real robot, but a simulation, shown here as the step between the
 [simulated Go2 walk](gallery-simulated-mpc.md#go2-walking) and the real one.
 
-**What makes it different from the simulated walk.** The simulated walk is synchronous: MuJoCo only advances after
+### Running in Its Own Time
+
+The simulated walk is synchronous: MuJoCo only advances after
 the controller has produced its control, so a slow solve just makes the simulation run slower, and the controller
 never experiences a delay. Here the simulator is
 [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco), which runs as its own process, in its own time,
@@ -92,7 +100,9 @@ interface the real Go2 uses. The controller therefore lives with what it will me
 arrive on their own schedule, a solve that takes real time, and a plan that is only applied some milliseconds after
 the state it was solved from was measured.
 
-As such, this uses the real controller. Specifically, it is
+### The Real Controller
+
+This setup uses the real controller. Specifically, it is
 [`go2_joystick.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/go2/go2_joystick.py), run with
 `--simulation`, which differs from a run on the robot mainly in the network interface it binds to and in the joint
 gains, set for the simulator. The whole-body walking MPC in
@@ -111,6 +121,8 @@ is unchanged, and so is everything around it that exists because of the real wor
 * A fallback lowers the robot to the ground and damps the joints if the solver stalls, the state stops updating, or
   the joints stop following the plan.
 
+### The Gap to the Real Robot
+
 Note that the map the simulated LIDAR produces is much better than what we get on the real robot: it is cleaner,
 more complete and free of the noise, gaps and pose errors of a real sensor. The terrain in this video is therefore
 easier for the controller than the real one will be, and the real map is the harder part of the sim to real gap that
@@ -120,21 +132,23 @@ Running the controller this way is the closest test possible without the robot: 
 as a plan that arrives too late or a state estimate that drifts, show up here. It stays a simulation, though, so
 the actuators, the contacts and the sensors are still models of the real ones.
 
-## Go2 Trot
+## Go2 with an External Computer
+
+From here on, the videos are of the real Go2, running the same controller as in the simulation above: the whole-body
+walking MPC of [`go2_joystick.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/go2/go2_joystick.py),
+driven with a gamepad. The base position and velocity it plans from are estimated on the robot from the leg odometry
+and the accelerometer, and the plan is re-solved at 50 Hz on a computer connected to the robot.
+
+### Trot
 
 <video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 720px; max-width: 100%; border-radius: 8px;">
   <source src="assets/go2_trot_real_mpc.mp4" type="video/mp4">
 </video>
 
-From here on, the videos are of the real Go2, running the same controller as in the simulation above: the whole-body
-walking MPC of [`go2_joystick.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/go2/go2_joystick.py),
-driven with a gamepad. The robot trots and turns, with the sticks commanding the forward, sideways and yaw velocity.
-The base position and velocity it plans from are estimated on the robot from the leg odometry and the accelerometer,
-and the plan is re-solved at 50 Hz on a computer connected to the robot.
+The robot trots and turns, with the sticks commanding the forward, sideways and yaw velocity. The video also includes
+changing the base height, as well as the leg swing height, during the trot.
 
-The video also includes changing the base height, as well as the leg swing height, during the trot.
-
-## Go2 Jump
+### Jump
 
 <video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 720px; max-width: 100%; border-radius: 8px;">
   <source src="assets/go2_jump_real_mpc.mp4" type="video/mp4">
@@ -145,7 +159,7 @@ a crouch, push off, flight and landing reference, and all four contact constrain
 as in [Go2 Jump](examples/go2-jump.md), but scheduled at run time from a button press on the gamepad. The robot then
 steps its feet back under the hips after the landing and goes on trotting.
 
-## Go2 Walk
+### Walk
 
 <video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 720px; max-width: 100%; border-radius: 8px;">
   <source src="assets/go2_walk_real_mpc.mp4" type="video/mp4">
@@ -154,7 +168,7 @@ steps its feet back under the hips after the landing and goes on trotting.
 A slower walking gait, which lifts one foot at a time instead of a diagonal pair, so that three feet are on the ground
 at all times. It is one of the gaits the gamepad switches between while the robot stands, along with the trot, and it moves at a lower top speed than the trot.
 
-## Push Recovery
+### Push Recovery
 
 <div class="video-pair">
   <video controls loop muted playsinline preload="metadata">
@@ -170,7 +184,7 @@ re-solves from the measured state at every step, so a push shows up as a state e
 shifting the contact forces and stepping where the feet need to land to catch the base. While standing, a push that
 moves the base fast enough starts the robot stepping, so that its feet can catch it.
 
-## Go2 Trotting onto a Platform
+### Trotting onto a Platform
 
 <div class="video-pair">
   <video controls loop muted playsinline preload="metadata">
@@ -188,6 +202,8 @@ base position estimate is not perfect, so the footholds and heights the robot pl
 simulation. Late or uneven touchdowns, which a simulation rarely produces, make this harder still. Because of these real world
 conditions, the platform is a much harder task for the robot than the same terrain in simulation.
 
+### The LIDAR Map
+
 <figure markdown>
   ![The terrain map built from the real Go2's LIDAR, with the robot in its middle](assets/go2_lidar_map.jpg){ style="width: 720px; max-width: 100%; border-radius: 8px;" }
   <figcaption>A sample screenshot of what the real LIDAR's map looks like, after it is cleaned up to be used by the solver</figcaption>
@@ -198,3 +214,86 @@ use. The robot stands in the middle, and the heights around it are shaded from l
 after the cleanup, the map is far from the clean terrain of the simulation, with jagged edges, tall spikes and patchy
 ground. The footholds, swing heights and base heights the robot plans for come from this map, which is a large part
 of why the real platform is harder than the simulated terrain.
+
+## Go2 on a Pallet, Fully Onboard
+
+In the videos above, the MPC runs on a computer connected to the robot by a cable. In the ones below, everything
+runs on the robot's own computer, an NVIDIA Jetson Orin NX: the C++ version of the controller and of the LIDAR map,
+which [`go2_joystick.py`](https://github.com/upatras-lar/ssqp/blob/main/examples/real_mpc/go2/go2_joystick.py) runs
+with `--cpp`. The Jetson is slower, so for these runs the solver's time budget was raised from 12 ms to 17 ms, and
+the plan is re-solved at about 48 Hz instead of 50 Hz.
+
+The course is a 15 cm pallet with two low steps before it. The robot maps it with its LIDAR as it goes, and an
+operator drives it with the gamepad along one of the paths below.
+
+### Turning in Place
+
+<div class="video-pair">
+  <video controls loop muted playsinline preload="metadata">
+    <source src="assets/go2_pallet_turn1_real_mpc.mp4" type="video/mp4">
+  </video>
+  <video controls loop muted playsinline preload="metadata">
+    <source src="assets/go2_pallet_turn2_real_mpc.mp4" type="video/mp4">
+  </video>
+</div>
+
+The robot climbs the steps onto the pallet, turns around in place on top of it and walks back down the steps, in two
+runs.
+
+### Reversing Down
+
+<video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 720px; max-width: 100%; border-radius: 8px;">
+  <source src="assets/go2_pallet_reverse_real_mpc.mp4" type="video/mp4">
+</video>
+
+The robot climbs onto the pallet and then walks backwards down the steps, without turning around.
+
+### Stepping Down the Full Height
+
+<div class="video-pair">
+  <video controls loop muted playsinline preload="metadata">
+    <source src="assets/go2_pallet_drop1_real_mpc.mp4" type="video/mp4">
+  </video>
+  <video controls loop muted playsinline preload="metadata">
+    <source src="assets/go2_pallet_drop2_real_mpc.mp4" type="video/mp4">
+  </video>
+</div>
+
+The robot crosses the pallet and steps down its full 15 cm height on the far side, where there are no steps, in two
+runs.
+
+### Changing Its Mind
+
+<video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 720px; max-width: 100%; border-radius: 8px;">
+  <source src="assets/go2_pallet_halfway_real_mpc.mp4" type="video/mp4">
+</video>
+
+The robot starts to climb, but the operator stops it halfway, with its front feet on the pallet and its rear feet
+still on the steps, and reverses it back down. Nothing in the controller plans the climb as a whole: each plan only
+covers the next fraction of a second, so a climb can be stopped and undone at any point.
+
+## The Map on the Pallet
+
+<video controls loop muted playsinline preload="metadata" style="display: block; margin: 0 auto; width: 100%; border-radius: 8px;">
+  <source src="assets/go2_pallet_maps_real_mpc.mp4" type="video/mp4">
+</video>
+
+The LIDAR map the controller had at every moment of three runs over the same pallet, one for each of the paths
+above, played together. These runs are from a separate set, with the controller on a computer connected to the
+robot instead of the Jetson, but with the same C++ controller and map. Every LIDAR sweep was recorded during the
+runs, together with the pose estimates the map placed it with, and the maps were built again from them offline,
+matching the ones the controller used exactly.
+
+### Reading the Map
+
+Each cell of the map is drawn as a block as high as the cell, shaded from the floor (light) to the pallet's 15 cm
+(dark blue). Cells next to a height step of more than 2 cm, which the controller treats as edges, are orange, and
+cells the LIDAR has not seen yet are left out. The robot is drawn at its estimated pose, with its measured joints.
+The time counts from each run's first gamepad command.
+
+### How the Map Fills In
+
+The map covers a 4 m square around the robot, so it moves along with it. At the start it only holds the ground
+the LIDAR has seen so far, and it fills in as the robot walks. The pallet's front shows as an edge, while the low
+steps before it mostly do not: the first is only 2 cm high, and the map smooths the second over a few cells. The
+tall orange blocks around the course are other objects in the room.

@@ -134,10 +134,11 @@ class CustomGo2Controller:
     LIFT_BLEND_TIME = 0.5
 
     # Foot sensor reading above which a foot counts as on the ground. The
-    # sensors read about 12 in the air and 30 or more when loaded. The
-    # simulator reports the force in newtons if its bridge fills it in, and
-    # leaves it at zero otherwise, in which case it goes without foot contacts
-    FOOT_CONTACT_FORCE = 20
+    # sensors read about 12 to 21 in the air, which varies between runs, and 30
+    # or more when loaded. The simulator reports the force in newtons if its
+    # bridge fills it in, and leaves it at zero otherwise, in which case it
+    # goes without foot contacts
+    FOOT_CONTACT_FORCE = 25
     # Unitree foot sensor order (FR, FL, RR, RL) in the model's foot order
     FOOT_REORDER_MAP = [1, 0, 3, 2]
 

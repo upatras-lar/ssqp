@@ -188,6 +188,7 @@ Params::Params(nb::handle dwm)
     YAW_RATE                    = f("YAW_RATE");
     MAX_TERRAIN_PITCH           = f("MAX_TERRAIN_PITCH");
     MAX_TERRAIN_ROLL            = f("MAX_TERRAIN_ROLL");
+    MIN_TERRAIN_TILT            = f("MIN_TERRAIN_TILT");
     JUMP_ENABLED                = nb::cast<bool>(dwm.attr("JUMP_ENABLED"));
     JUMP_STAGES                 = i("JUMP_STAGES");
     JUMP_CROUCH_STAGES          = i("JUMP_CROUCH_STAGES");
@@ -2197,9 +2198,18 @@ std::pair<double, double> WalkController::estimate_terrain_pitch_roll(
         heights[i]   = terrain_height(p[0], p[1]);
     }
     const Vec3 slope = tilt_fit_pinv * heights;
+    const auto ignore_small_tilt = [this](const double a)
+    {
+        const double size =
+          std::min(std::abs(a),
+                   2.0 * std::max(std::abs(a) - P.MIN_TERRAIN_TILT, 0.0));
+        return std::copysign(size, a);
+    };
     return {
-        clip(std::atan(slope[1]), -P.MAX_TERRAIN_PITCH, P.MAX_TERRAIN_PITCH),
-        clip(std::atan(slope[2]), -P.MAX_TERRAIN_ROLL, P.MAX_TERRAIN_ROLL)
+        ignore_small_tilt(
+          clip(std::atan(slope[1]), -P.MAX_TERRAIN_PITCH, P.MAX_TERRAIN_PITCH)),
+        ignore_small_tilt(
+          clip(std::atan(slope[2]), -P.MAX_TERRAIN_ROLL, P.MAX_TERRAIN_ROLL))
     };
 }
 
