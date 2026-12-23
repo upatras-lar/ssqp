@@ -1041,7 +1041,7 @@ void FloatingBaseSquaredRotationErrorCost::evaluate_into(ConstVecXRef x,
     out[0] =
       0.5 *
       (_weight.array() *
-       pinocchio_wrapper::logSO3(R.transpose() * _desired_rotation).array())
+       dynamics_backend::logSO3(R.transpose() * _desired_rotation).array())
         .matrix()
         .squaredNorm();
 }
@@ -1055,8 +1055,8 @@ void FloatingBaseSquaredRotationErrorCost::add_gradient(ConstVecXRef x,
     Mat3               R = q.toRotationMatrix();
 
     Mat3 d       = R.transpose() * _desired_rotation;
-    Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    Vec3 phi     = dynamics_backend::logSO3(d);
+    Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // J^T (w^2 phi), with J the error's Jacobian over the base's rotation
     const Mat3 J = -j_r_inv * d.transpose();
@@ -1073,8 +1073,8 @@ void FloatingBaseSquaredRotationErrorCost::add_hessian_xx(ConstVecXRef x,
     Mat3               R = q.toRotationMatrix();
 
     Mat3 d       = R.transpose() * _desired_rotation;
-    Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    Vec3 phi     = dynamics_backend::logSO3(d);
+    Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     Mat3 J = -j_r_inv * d.transpose();
 
@@ -1254,7 +1254,7 @@ void FloatingBaseSquaredPoseErrorCost::evaluate_into(ConstVecXRef x,
     pose.topRightCorner<3, 1>() = x.head<3>();
     pose(3, 3)                  = 1.0;
 
-    Vec6 diff = pinocchio_wrapper::logSE3(_desired_pose_inv * pose);
+    Vec6 diff = dynamics_backend::logSE3(_desired_pose_inv * pose);
     out       = 0.5 * diff.transpose() * _weight * diff;
 }
 
@@ -1271,8 +1271,8 @@ void FloatingBaseSquaredPoseErrorCost::add_gradient(ConstVecXRef x,
     pose(3, 3)                  = 1.0;
 
     Mat4 d     = _desired_pose_inv * pose;
-    Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    Vec6 log6  = dynamics_backend::logSE3(d);
+    Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     dx.head<6>() += Jlog6.transpose() * _weight * log6;
 }
@@ -1291,8 +1291,8 @@ void FloatingBaseSquaredPoseErrorCost::add_hessian_xx(ConstVecXRef x,
     pose(3, 3)                  = 1.0;
 
     Mat4 d     = _desired_pose_inv * pose;
-    Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    Vec6 log6  = dynamics_backend::logSE3(d);
+    Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     Hxx.topLeftCorner<6, 6>() += Jlog6.transpose() * _weight * Jlog6;
 }
@@ -1795,7 +1795,7 @@ void FrameSquaredRotationErrorCost::evaluate_into(ConstVecXRef x,
     out[0] =
       0.5 *
       (_weight.array() *
-       pinocchio_wrapper::logSO3(R.transpose() * _desired_rotation).array())
+       dynamics_backend::logSO3(R.transpose() * _desired_rotation).array())
         .matrix()
         .squaredNorm();
 }
@@ -1811,8 +1811,8 @@ void FrameSquaredRotationErrorCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
     Mat3 d       = R.transpose() * _desired_rotation;
-    Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    Vec3 phi     = dynamics_backend::logSO3(d);
+    Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // J^T (w^2 phi), with J = -Jr^-1 d^T J_w the error's Jacobian and J_w the
     // frame's angular Jacobian
@@ -1833,8 +1833,8 @@ void FrameSquaredRotationErrorCost::add_hessian_xx(ConstVecXRef x,
       _model->forwardKinematics(x.head(_nq), _frame_id);
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
     Mat3 d       = rot.transpose() * _desired_rotation;
-    Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    Vec3 phi     = dynamics_backend::logSO3(d);
+    Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
     MatX jac     = _jac_scratch.bottomRows(3);
 
     MatX J = -j_r_inv * d.transpose() * jac;
@@ -2021,7 +2021,7 @@ void FrameSquaredPoseErrorCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
 
     Mat4 pose = _model->forwardKinematicsSE3(x.head(_nq), _frame_id);
 
-    Vec6 diff = pinocchio_wrapper::logSE3(_desired_pose_inv * pose);
+    Vec6 diff = dynamics_backend::logSE3(_desired_pose_inv * pose);
     out       = 0.5 * diff.transpose() * _weight * diff;
 }
 
@@ -2034,8 +2034,8 @@ void FrameSquaredPoseErrorCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
     Mat4 d     = _desired_pose_inv * pose;
-    Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    Vec6 log6  = dynamics_backend::logSE3(d);
+    Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     dx.head(_nv).noalias() +=
       _jac_scratch.transpose() * (Jlog6.transpose() * (_weight * log6));
@@ -2050,8 +2050,8 @@ void FrameSquaredPoseErrorCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
     Mat4 d     = _desired_pose_inv * pose;
-    Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    Vec6 log6  = dynamics_backend::logSE3(d);
+    Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     MatX &J     = _error_jac_scratch;
     J.noalias() = Jlog6 * _jac_scratch;

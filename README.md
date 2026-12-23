@@ -97,7 +97,8 @@ The default source build requires:
 Pinocchio and its URDF parser dependencies are fetched and built by CMake.
 Nanobind is fetched when the Python bindings are enabled. HPIPM and BLASFEO
 are fetched only when `SSQP_WITH_HPIPM=ON`. PIQP is fetched only when
-`SSQP_WITH_PIQP=ON`, along with BLASFEO if HPIPM is off.
+`SSQP_WITH_PIQP=ON`, along with BLASFEO if HPIPM is off. Articulus is fetched
+only when `SSQP_WITH_ARTICULUS=ON`.
 
 Clone the repository with its submodules:
 
@@ -141,6 +142,7 @@ Pass options during configuration with `-DNAME=VALUE`:
 | `SSQP_WITH_HPIPM` | `ON` | Build and enable the HPIPM/BLASFEO QP backend |
 | `SSQP_WITH_PIQP` | `ON` | Build and enable the PIQP QP backend |
 | `SSQP_PIQP_OPENMP` | `OFF` | Build PIQP with OpenMP for its parallel multistage solver |
+| `SSQP_WITH_ARTICULUS` | `ON` | Build the Articulus dynamics backend |
 | `SSQP_BUILD_PYTHON` | `ON` | Build the `ssqpy` Python module |
 | `SSQP_BUILD_TESTS` | `ON` | Build the unit and regression tests |
 | `SSQP_BUILD_EXAMPLES` | `OFF` | Build the C++ trajectory-generation examples |

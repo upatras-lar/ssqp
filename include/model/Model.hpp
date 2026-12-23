@@ -8,7 +8,7 @@
 #include <stdexcept>
 
 #include "types.hpp"
-#include "pinocchio_wrapper/PinocchioWrapper.hpp"
+#include "dynamics_backend/DynamicsBackend.hpp"
 #include "model/Container.hpp"
 #include "model/terrain/Terrain.hpp"
 #include "model/terrain/predefined/FlatTerrain.hpp"
@@ -79,6 +79,8 @@ class Model
      *     `Preset::None`); mutually exclusive with `urdf_path`, `mjcf_path` 
      *     and `free_flyer`
      *  - `terrain`: The ground terrain (default flat at z=0)
+     *  - `backend`: The dynamics backend to use (default `Pinocchio`; only
+     *     relevant if initialized through XML)
      *  - `solver_mode`: The solver mode to use (default `ForwardDynamics`)
      *  - `integration`: The integration scheme to use (default Semi-Implicit
      *     Euler)
@@ -94,6 +96,7 @@ class Model
         bool                              free_flyer  = false;
         presets::Preset                   from_preset = presets::Preset::None;
         std::shared_ptr<terrain::Terrain> terrain     = nullptr;
+        DynamicsBackendType               backend     = Pinocchio;
         SolverMode                        solver_mode = ForwardDynamics;
         IntegrationScheme                 integration = SemiImplicitEuler;
         bool                              ignore_innate_constraints = false;
@@ -713,7 +716,7 @@ class Model
 
   protected:
     // Structure properties
-    std::shared_ptr<pinocchio_wrapper::ModelImpl> _impl;
+    std::shared_ptr<dynamics_backend::ModelImpl>  _impl;
     Dimensions                                    _dims, _lin_dims;
     const double                                  _dt;
     const std::shared_ptr<terrain::Terrain>       _terrain;
@@ -792,7 +795,7 @@ class Model
       const std::vector<const Force *> &thrust_data,
       std::vector<Vec6> &joint_forces, MatX &Jf_full, MatX &frame_jac) const;
 
-    using DynamicsCache = pinocchio_wrapper::DynamicsCache;
+    using DynamicsCache = dynamics_backend::DynamicsCache;
 
     /** The active dynamics cache, pointed at the given point
      * Its results are dropped unless they're for the same state, controls and

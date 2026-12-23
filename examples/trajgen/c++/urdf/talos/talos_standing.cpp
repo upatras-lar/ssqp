@@ -7,7 +7,7 @@
 #include "model/Model.hpp"
 #include "model/stagewise/predefined/Costs.hpp"
 #include "model/stagewise/predefined/Constraints.hpp"
-#include "pinocchio_wrapper/PinocchioWrapper.hpp"
+#include "dynamics_backend/DynamicsBackend.hpp"
 
 #define STATE_SIZE    51
 #define VELOCITY_SIZE 50

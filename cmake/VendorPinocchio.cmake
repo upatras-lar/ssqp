@@ -415,7 +415,7 @@ if(NOT SSQP_PREBUILT_PINOCCHIO_DIR)
     # Bundles a copy of the Boost headers and static libs this was built
     # against, so a machine using the resulting package has no Boost
     # dependency at all — not even at compile time, which a plain link-only
-    # bundle wouldn't cover, since ssqp's own PinocchioWrapper.cpp includes
+    # bundle wouldn't cover, since ssqp's own PinocchioBackend.cpp includes
     # Pinocchio headers that use Boost types directly (e.g. constructing
     # pinocchio::Data by value requires its full definition, which pulls in
     # boost::variant).

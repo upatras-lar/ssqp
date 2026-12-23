@@ -1,5 +1,5 @@
-#ifndef SSQP_PINOCCHIO_WRAPPER_PINOCCHIO_WRAPPER_HPP
-#define SSQP_PINOCCHIO_WRAPPER_PINOCCHIO_WRAPPER_HPP
+#ifndef SSQP_DYNAMICS_BACKEND_DYNAMICS_BACKEND_HPP
+#define SSQP_DYNAMICS_BACKEND_DYNAMICS_BACKEND_HPP
 
 #include <string>
 #include <memory>
@@ -11,7 +11,7 @@
 
 namespace ssqp
 {
-namespace pinocchio_wrapper
+namespace dynamics_backend
 {
 class ModelImpl;
 
@@ -103,7 +103,8 @@ Mat4 expSE3(const Vec6 &twist);
 
 Mat6 SE3ToActionMatrixInverse(const Mat4 &mat);
 
-std::shared_ptr<ModelImpl> makeImpl();
+// Throws if ssqp was built without the given backend
+std::shared_ptr<ModelImpl> makeImpl(const model::DynamicsBackendType backend);
 
 // Kinematics queries keep their results in a kinematics cache and dynamics
 // queries in a dynamics cache, so that queries at the same point share a

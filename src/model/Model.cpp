@@ -104,35 +104,34 @@ Model::Model(uint horizon, double dt, const Model::Structure &structure)
 
     if (_xml)
     {
-        _impl = pinocchio_wrapper::makeImpl();
+        _impl = dynamics_backend::makeImpl(structure.backend);
 
         if (structure.from_preset != presets::Preset::None)
         {
             _free_flyer = presets::freeFlyer(structure.from_preset);
-            pinocchio_wrapper::buildModelFromUrdfXML(
+            dynamics_backend::buildModelFromUrdfXML(
               std::string(presets::urdf(structure.from_preset)),
               _impl,
               _free_flyer);
         }
         else if (!structure.urdf_path.empty())
         {
-            pinocchio_wrapper::buildModelFromUrdf(structure.urdf_path,
-                                                  _impl,
-                                                  _free_flyer);
+            dynamics_backend::buildModelFromUrdf(structure.urdf_path,
+                                                 _impl,
+                                                 _free_flyer);
         }
         else
         {
-            pinocchio_wrapper::buildModelFromMjcf(structure.mjcf_path,
-                                                  _impl,
-                                                  _free_flyer);
+            dynamics_backend::buildModelFromMjcf(structure.mjcf_path,
+                                                 _impl,
+                                                 _free_flyer);
         }
 
         // One kinematics and one dynamics cache per stage, next to the default
         // ones
-        pinocchio_wrapper::makeStageCaches(_impl, horizon + 1);
+        dynamics_backend::makeStageCaches(_impl, horizon + 1);
 
-        std::tie(_dims.nq, _dims.nv) =
-          pinocchio_wrapper::modelDimensions(_impl);
+        std::tie(_dims.nq, _dims.nv) = dynamics_backend::modelDimensions(_impl);
         _dims.nu = _dims.nv;
         if ((_solver_mode == SolverMode::ForwardDynamics ||
              _solver_mode == SolverMode::ReducedInverseDynamics) &&
@@ -141,10 +140,10 @@ Model::Model(uint horizon, double dt, const Model::Structure &structure)
             _dims.nu -= 6;
         }
 
-        _dims.njoints      = pinocchio_wrapper::getTotalActuatedJoints(_impl);
-        _dims.total_joints = pinocchio_wrapper::modelJoints(_impl);
+        _dims.njoints      = dynamics_backend::getTotalActuatedJoints(_impl);
+        _dims.total_joints = dynamics_backend::modelJoints(_impl);
 
-        _bounded_joint_indices = pinocchio_wrapper::modelBoundedJointIndices(
+        _bounded_joint_indices = dynamics_backend::modelBoundedJointIndices(
           _impl,
           _bounded_joint_indices_to_config,
           _bounded_joint_indices_to_tangent,
@@ -173,15 +172,15 @@ Model::StageScope::StageScope(const Model &model, const uint k) : _model(model)
         return;
     }
 
-    _previous = pinocchio_wrapper::activeCacheIndex(_model._impl);
-    pinocchio_wrapper::setActiveCacheIndex(_model._impl, k + 1);
+    _previous = dynamics_backend::activeCacheIndex(_model._impl);
+    dynamics_backend::setActiveCacheIndex(_model._impl, k + 1);
 }
 
 Model::StageScope::~StageScope()
 {
     if (_model._impl)
     {
-        pinocchio_wrapper::setActiveCacheIndex(_model._impl, _previous);
+        dynamics_backend::setActiveCacheIndex(_model._impl, _previous);
     }
 }
 
@@ -655,8 +654,8 @@ void Model::_buildXMLDynamics(const Config &config)
 
     if (config.init_states.empty())
     {
-        const std::vector<pinocchio_wrapper::JointType> joint_types =
-          pinocchio_wrapper::getOrderedJointTypes(_impl);
+        const std::vector<dynamics_backend::JointType> joint_types =
+          dynamics_backend::getOrderedJointTypes(_impl);
 
         uint nx;
 
@@ -682,20 +681,20 @@ void Model::_buildXMLDynamics(const Config &config)
         {
             switch (joint_types[i])
             {
-            case pinocchio_wrapper::JointType::Revolute:
-            case pinocchio_wrapper::JointType::Prismatic:
+            case dynamics_backend::JointType::Revolute:
+            case dynamics_backend::JointType::Prismatic:
             default:
                 ++offset;
                 break;
-            case pinocchio_wrapper::JointType::Continuous:
+            case dynamics_backend::JointType::Continuous:
                 init_state[offset]  = 1.0;
                 offset             += 2;
                 break;
-            case pinocchio_wrapper::JointType::Spherical:
+            case dynamics_backend::JointType::Spherical:
                 init_state[offset + 3]  = 1.0;
                 offset                 += 4;
                 break;
-            case pinocchio_wrapper::JointType::SphericalEuler:
+            case dynamics_backend::JointType::SphericalEuler:
                 offset += 3;
                 break;
             }
@@ -917,7 +916,7 @@ std::shared_ptr<Force> Model::_addForce(const uint k, const std::string &frame,
 
     std::shared_ptr<Force> force =
       std::make_shared<Force>(frame, list.size(), dim);
-    force->frame_id = pinocchio_wrapper::getFrameId(_impl, frame);
+    force->frame_id = dynamics_backend::getFrameId(_impl, frame);
 
     list.push_back(force);
     return list.back();
@@ -1014,17 +1013,17 @@ std::vector<std::string> Model::orderedThrustFrames(const uint k) const
 
 bool Model::hasFrame(const std::string &frame) const
 {
-    return pinocchio_wrapper::hasFrame(_impl, frame);
+    return dynamics_backend::hasFrame(_impl, frame);
 }
 
 uint Model::frameId(const std::string &frame) const
 {
-    return pinocchio_wrapper::getFrameId(_impl, frame);
+    return dynamics_backend::getFrameId(_impl, frame);
 }
 
 void Model::printFramesAndJoints() const
 {
-    pinocchio_wrapper::printFramesAndJoints(_impl);
+    dynamics_backend::printFramesAndJoints(_impl);
 }
 
 std::vector<std::string> Model::orderedBodyFrames() const
@@ -1034,7 +1033,7 @@ std::vector<std::string> Model::orderedBodyFrames() const
         return {};
     }
 
-    return pinocchio_wrapper::getOrderedBodyFrames(_impl);
+    return dynamics_backend::getOrderedBodyFrames(_impl);
 }
 
 std::vector<std::string> Model::jointTypes() const
@@ -1048,31 +1047,31 @@ std::vector<std::string> Model::jointTypes() const
         return {};
     }
 
-    std::vector<pinocchio_wrapper::JointType> types =
-      pinocchio_wrapper::getOrderedJointTypes(_impl);
+    std::vector<dynamics_backend::JointType> types =
+      dynamics_backend::getOrderedJointTypes(_impl);
     std::vector<std::string> types_str(types.size());
 
     for (uint i = 0; i < types.size(); ++i)
     {
         switch (types[i])
         {
-        case pinocchio_wrapper::JointType::Revolute:
+        case dynamics_backend::JointType::Revolute:
             types_str[i] = "revolute";
             break;
-        case pinocchio_wrapper::JointType::Continuous:
+        case dynamics_backend::JointType::Continuous:
             types_str[i] = "continuous";
             break;
-        case pinocchio_wrapper::JointType::Prismatic:
+        case dynamics_backend::JointType::Prismatic:
             types_str[i] = "prismatic";
             break;
-        case pinocchio_wrapper::JointType::Spherical:
+        case dynamics_backend::JointType::Spherical:
             types_str[i] = "spherical";
             break;
-        case pinocchio_wrapper::JointType::SphericalEuler:
+        case dynamics_backend::JointType::SphericalEuler:
             types_str[i] = "spherical-euler";
             break;
         default:
-        case pinocchio_wrapper::JointType::Unknown:
+        case dynamics_backend::JointType::Unknown:
             types_str[i] = "unknown";
             break;
         }
@@ -1093,7 +1092,7 @@ std::vector<std::string> Model::orderedJoints() const
         return {};
     }
 
-    return pinocchio_wrapper::getOrderedActuatedJoints(_impl);
+    return dynamics_backend::getOrderedActuatedJoints(_impl);
 }
 
 std::vector<std::string> Model::orderedActuatedJoints() const
@@ -1103,7 +1102,7 @@ std::vector<std::string> Model::orderedActuatedJoints() const
         return {};
     }
 
-    return pinocchio_wrapper::getOrderedActuatedJoints(_impl, _actuated_joints);
+    return dynamics_backend::getOrderedActuatedJoints(_impl, _actuated_joints);
 }
 
 void Model::setActuatedJoints(const std::vector<uint> &actuated_joints)
@@ -1207,31 +1206,31 @@ SolverMode Model::solverMode() const
 
 const VecX Model::neutralPose() const
 {
-    return pinocchio_wrapper::neutralPose(_impl);
+    return dynamics_backend::neutralPose(_impl);
 }
 
 const std::pair<Vec3, Mat3> Model::forwardKinematics(
   ConstVecXRef q, const std::string &frame) const
 {
-    return forwardKinematics(q, pinocchio_wrapper::getFrameId(_impl, frame));
+    return forwardKinematics(q, dynamics_backend::getFrameId(_impl, frame));
 }
 
 const std::pair<Vec3, Mat3> Model::forwardKinematics(ConstVecXRef q,
                                                      const uint frame_id) const
 {
-    return pinocchio_wrapper::forwardKinematics(_impl, q, frame_id);
+    return dynamics_backend::forwardKinematics(_impl, q, frame_id);
 }
 
 const Mat4 Model::forwardKinematicsSE3(ConstVecXRef       q,
                                        const std::string &frame) const
 {
-    return forwardKinematicsSE3(q, pinocchio_wrapper::getFrameId(_impl, frame));
+    return forwardKinematicsSE3(q, dynamics_backend::getFrameId(_impl, frame));
 }
 
 const Mat4 Model::forwardKinematicsSE3(ConstVecXRef q,
                                        const uint   frame_id) const
 {
-    return pinocchio_wrapper::forwardKinematicsSE3(_impl, q, frame_id);
+    return dynamics_backend::forwardKinematicsSE3(_impl, q, frame_id);
 }
 
 const Vec6 Model::frameVelocity(ConstVecXRef q, ConstVecXRef v,
@@ -1239,15 +1238,15 @@ const Vec6 Model::frameVelocity(ConstVecXRef q, ConstVecXRef v,
 {
     return frameVelocity(q,
                          v,
-                         pinocchio_wrapper::getFrameId(_impl, frame),
+                         dynamics_backend::getFrameId(_impl, frame),
                          local);
 }
 
 const Vec6 Model::frameVelocity(ConstVecXRef q, ConstVecXRef v,
                                 const uint frame_id, bool local) const
 {
-    pinocchio_wrapper::forwardKinematics(_impl, q, v, frame_id);
-    return pinocchio_wrapper::frameVelocity(_impl, frame_id, local);
+    dynamics_backend::forwardKinematics(_impl, q, v, frame_id);
+    return dynamics_backend::frameVelocity(_impl, frame_id, local);
 }
 
 std::pair<MatX, MatX> Model::frameVelocityDerivatives(ConstVecXRef       q,
@@ -1257,7 +1256,7 @@ std::pair<MatX, MatX> Model::frameVelocityDerivatives(ConstVecXRef       q,
 {
     return frameVelocityDerivatives(q,
                                     v,
-                                    pinocchio_wrapper::getFrameId(_impl, frame),
+                                    dynamics_backend::getFrameId(_impl, frame),
                                     local);
 }
 
@@ -1268,13 +1267,13 @@ std::pair<MatX, MatX> Model::frameVelocityDerivatives(ConstVecXRef q,
 {
     MatX dVdq(6, v.size()), dVdv(6, v.size());
 
-    pinocchio_wrapper::frameVelocityDerivatives(_impl,
-                                                q,
-                                                v,
-                                                frame_id,
-                                                dVdq,
-                                                dVdv,
-                                                local);
+    dynamics_backend::frameVelocityDerivatives(_impl,
+                                               q,
+                                               v,
+                                               frame_id,
+                                               dVdq,
+                                               dVdv,
+                                               local);
 
     return { dVdq, dVdv };
 }
@@ -1285,7 +1284,7 @@ void Model::frameVelocityDerivatives(ConstVecXRef q, ConstVecXRef v,
 {
     frameVelocityDerivatives(q,
                              v,
-                             pinocchio_wrapper::getFrameId(_impl, frame),
+                             dynamics_backend::getFrameId(_impl, frame),
                              local,
                              dVdq,
                              dVdv);
@@ -1295,13 +1294,13 @@ void Model::frameVelocityDerivatives(ConstVecXRef q, ConstVecXRef v,
                                      const uint frame_id, bool local,
                                      MatXRef dVdq, MatXRef dVdv) const
 {
-    pinocchio_wrapper::frameVelocityDerivatives(_impl,
-                                                q,
-                                                v,
-                                                frame_id,
-                                                dVdq,
-                                                dVdv,
-                                                local);
+    dynamics_backend::frameVelocityDerivatives(_impl,
+                                               q,
+                                               v,
+                                               frame_id,
+                                               dVdq,
+                                               dVdv,
+                                               local);
 }
 
 const VecX Model::forwardDynamics(ConstVecXRef q, ConstVecXRef v,
@@ -1333,7 +1332,7 @@ const VecX Model::forwardDynamics(ConstVecXRef q, ConstVecXRef v,
 void Model::forwardDynamics(ConstVecXRef q, ConstVecXRef v, ConstVecXRef tau,
                             VecXRef ddq) const
 {
-    pinocchio_wrapper::aba(_impl, q, v, tau, ddq);
+    dynamics_backend::aba(_impl, q, v, tau, ddq);
 }
 
 void Model::forwardDynamics(
@@ -1355,14 +1354,14 @@ void Model::forwardDynamics(
         }
     }
 
-    pinocchio_wrapper::aba(_impl, q, v, tau, joint_forces, ddq);
+    dynamics_backend::aba(_impl, q, v, tau, joint_forces, ddq);
 }
 
 void Model::forwardDynamics(ConstVecXRef q, ConstVecXRef v, ConstVecXRef tau,
                             const std::vector<Vec6> &joint_forces,
                             VecXRef                  ddq) const
 {
-    pinocchio_wrapper::aba(_impl, q, v, tau, joint_forces, ddq);
+    dynamics_backend::aba(_impl, q, v, tau, joint_forces, ddq);
 }
 
 const VecX Model::inverseDynamics(ConstVecXRef q, ConstVecXRef v,
@@ -1394,7 +1393,7 @@ const VecX Model::inverseDynamics(ConstVecXRef q, ConstVecXRef v,
 void Model::inverseDynamics(ConstVecXRef q, ConstVecXRef v, ConstVecXRef a,
                             VecXRef tau) const
 {
-    pinocchio_wrapper::rnea(_impl, q, v, a, tau);
+    dynamics_backend::rnea(_impl, q, v, a, tau);
 }
 
 void Model::inverseDynamics(
@@ -1416,14 +1415,14 @@ void Model::inverseDynamics(
         }
     }
 
-    pinocchio_wrapper::rnea(_impl, q, v, a, joint_forces, tau);
+    dynamics_backend::rnea(_impl, q, v, a, joint_forces, tau);
 }
 
 void Model::inverseDynamics(ConstVecXRef q, ConstVecXRef v, ConstVecXRef a,
                             const std::vector<Vec6> &joint_forces,
                             VecXRef                  tau) const
 {
-    pinocchio_wrapper::rnea(_impl, q, v, a, joint_forces, tau);
+    dynamics_backend::rnea(_impl, q, v, a, joint_forces, tau);
 }
 
 const void Model::inverseDynamicsDerivatives(
@@ -1431,13 +1430,13 @@ const void Model::inverseDynamicsDerivatives(
   Eigen::MatrixXd &rnea_partial_dq, Eigen::MatrixXd &rnea_partial_dv,
   Eigen::MatrixXd &rnea_partial_da) const
 {
-    pinocchio_wrapper::computeRNEADerivatives(_impl,
-                                              q,
-                                              v,
-                                              a,
-                                              rnea_partial_dq,
-                                              rnea_partial_dv,
-                                              rnea_partial_da);
+    dynamics_backend::computeRNEADerivatives(_impl,
+                                             q,
+                                             v,
+                                             a,
+                                             rnea_partial_dq,
+                                             rnea_partial_dv,
+                                             rnea_partial_da);
 }
 
 const void Model::inverseDynamicsDerivatives(
@@ -1446,20 +1445,20 @@ const void Model::inverseDynamicsDerivatives(
   Eigen::MatrixXd &rnea_partial_dq, Eigen::MatrixXd &rnea_partial_dv,
   Eigen::MatrixXd &rnea_partial_da) const
 {
-    pinocchio_wrapper::computeRNEADerivatives(_impl,
-                                              q,
-                                              v,
-                                              a,
-                                              fext,
-                                              rnea_partial_dq,
-                                              rnea_partial_dv,
-                                              rnea_partial_da);
+    dynamics_backend::computeRNEADerivatives(_impl,
+                                             q,
+                                             v,
+                                             a,
+                                             fext,
+                                             rnea_partial_dq,
+                                             rnea_partial_dv,
+                                             rnea_partial_da);
 }
 
 const MatX Model::frameJacobian(ConstVecXRef q, const std::string &frame,
                                 bool local) const
 {
-    return frameJacobian(q, pinocchio_wrapper::getFrameId(_impl, frame), local);
+    return frameJacobian(q, dynamics_backend::getFrameId(_impl, frame), local);
 }
 
 const MatX Model::frameJacobian(ConstVecXRef q, const uint frame_id,
@@ -1474,7 +1473,7 @@ const MatX Model::frameJacobian(ConstVecXRef q, const uint frame_id,
 void Model::frameJacobian(ConstVecXRef q, const std::string &frame, bool local,
                           MatXRef J) const
 {
-    frameJacobian(q, pinocchio_wrapper::getFrameId(_impl, frame), local, J);
+    frameJacobian(q, dynamics_backend::getFrameId(_impl, frame), local, J);
 }
 
 void Model::frameJacobian(ConstVecXRef q, const uint frame_id, bool local,
@@ -1482,12 +1481,12 @@ void Model::frameJacobian(ConstVecXRef q, const uint frame_id, bool local,
 {
     // getFrameJacobian relies on J starting fully zeroed
     set_zero(J);
-    pinocchio_wrapper::frameJacobian(_impl, q, frame_id, J, local);
+    dynamics_backend::frameJacobian(_impl, q, frame_id, J, local);
 }
 
 const MatX Model::frameJacobian(const std::string &frame, bool local) const
 {
-    return frameJacobian(pinocchio_wrapper::getFrameId(_impl, frame), local);
+    return frameJacobian(dynamics_backend::getFrameId(_impl, frame), local);
 }
 
 const MatX Model::frameJacobian(const uint frame_id, bool local) const
@@ -1500,45 +1499,45 @@ const MatX Model::frameJacobian(const uint frame_id, bool local) const
 
 void Model::frameJacobian(const std::string &frame, bool local, MatXRef J) const
 {
-    frameJacobian(pinocchio_wrapper::getFrameId(_impl, frame), local, J);
+    frameJacobian(dynamics_backend::getFrameId(_impl, frame), local, J);
 }
 
 void Model::frameJacobian(const uint frame_id, bool local, MatXRef J) const
 {
     // getFrameJacobian relies on J starting fully zeroed
     set_zero(J);
-    pinocchio_wrapper::frameJacobian(_impl, frame_id, J, local);
+    dynamics_backend::frameJacobian(_impl, frame_id, J, local);
 }
 
 const Vec3 Model::centerOfMass(ConstVecXRef q) const
 {
-    return pinocchio_wrapper::centerOfMass(_impl, q);
+    return dynamics_backend::centerOfMass(_impl, q);
 }
 
 const MatX Model::jacobianCenterOfMass(ConstVecXRef q) const
 {
-    return pinocchio_wrapper::jacobianCenterOfMass(_impl, q);
+    return dynamics_backend::jacobianCenterOfMass(_impl, q);
 }
 
 void Model::jacobianCenterOfMass(ConstVecXRef q, MatXRef J) const
 {
-    pinocchio_wrapper::jacobianCenterOfMass(_impl, q, J);
+    dynamics_backend::jacobianCenterOfMass(_impl, q, J);
 }
 
 const VecX Model::getAllDynamicParameters() const
 {
-    return pinocchio_wrapper::getAllDynamicParameters(_impl);
+    return dynamics_backend::getAllDynamicParameters(_impl);
 }
 
 void Model::setAllDynamicParameters(const VecX &parameters)
 {
-    pinocchio_wrapper::setAllDynamicParameters(_impl, parameters);
+    dynamics_backend::setAllDynamicParameters(_impl, parameters);
 }
 
 const MatX Model::getJointTorqueRegressor(ConstVecXRef q, ConstVecXRef v,
                                           ConstVecXRef a) const
 {
-    return pinocchio_wrapper::computeJointTorqueRegressor(_impl, q, v, a);
+    return dynamics_backend::computeJointTorqueRegressor(_impl, q, v, a);
 }
 
 VecX Model::difference(ConstVecXRef q0, ConstVecXRef q1) const
@@ -1552,7 +1551,7 @@ void Model::difference(ConstVecXRef q0, ConstVecXRef q1, VecXRef out) const
 {
     if (_xml)
     {
-        pinocchio_wrapper::difference(_impl, q1, q0, out);
+        dynamics_backend::difference(_impl, q1, q0, out);
         return;
     }
 
@@ -1563,7 +1562,7 @@ void Model::integrate(ConstVecXRef q, ConstVecXRef v, VecXRef out) const
 {
     if (_xml)
     {
-        pinocchio_wrapper::integrate(_impl, q, v, out);
+        dynamics_backend::integrate(_impl, q, v, out);
         return;
     }
 
@@ -1575,7 +1574,7 @@ void Model::dDifference(ConstVecXRef q0, ConstVecXRef q1, MatX &J,
 {
     if (_xml)
     {
-        pinocchio_wrapper::dDifference(_impl, q1, q0, J, !arg_pos);
+        dynamics_backend::dDifference(_impl, q1, q0, J, !arg_pos);
         return;
     }
 
@@ -1586,7 +1585,7 @@ void Model::integrateCoeffWiseJacobian(ConstVecXRef q, MatX &J) const
 {
     if (_xml)
     {
-        pinocchio_wrapper::integrateCoeffWiseJacobian(_impl, q, J);
+        dynamics_backend::integrateCoeffWiseJacobian(_impl, q, J);
         return;
     }
 
@@ -1833,7 +1832,7 @@ VecX Model::randomState(const uint stage) const
 
     if (_impl != nullptr)
     {
-        rx.head(_dims.nq) = pinocchio_wrapper::randomConfiguration(_impl);
+        rx.head(_dims.nq) = dynamics_backend::randomConfiguration(_impl);
     }
     else
     {
@@ -1903,10 +1902,10 @@ void Model::_calculateJointForces(ConstVecXRef                      f,
         Vec3 fi = f.segment(3 * i, 3);
 
         uint joint_id;
-        Vec6 f_res = pinocchio_wrapper::framejMfAct(_impl,
-                                                    force_data[i]->frame_id,
-                                                    fi,
-                                                    joint_id);
+        Vec6 f_res = dynamics_backend::framejMfAct(_impl,
+                                                   force_data[i]->frame_id,
+                                                   fi,
+                                                   joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -1924,10 +1923,10 @@ void Model::_calculateJointForces(ConstVecXRef                      f,
 
         uint joint_id;
         Vec6 f_res =
-          pinocchio_wrapper::framejMfActWrench(_impl,
-                                               wrench_data[i]->frame_id,
-                                               wi,
-                                               joint_id);
+          dynamics_backend::framejMfActWrench(_impl,
+                                              wrench_data[i]->frame_id,
+                                              wi,
+                                              joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -1948,10 +1947,10 @@ void Model::_calculateJointForces(ConstVecXRef                      f,
 
         uint joint_id;
         Vec6 f_res =
-          pinocchio_wrapper::framejMfActWrench(_impl,
-                                               thrust_data[i]->frame_id,
-                                               wi,
-                                               joint_id);
+          dynamics_backend::framejMfActWrench(_impl,
+                                              thrust_data[i]->frame_id,
+                                              wi,
+                                              joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -1963,7 +1962,7 @@ void Model::_calculateJointForcesAndJacobian(
   const std::vector<const Force *> &thrust_data,
   std::vector<Vec6> &joint_forces, MatX &Jf_full, MatX &frame_jac) const
 {
-    pinocchio_wrapper::computeJointJacobians(_impl, q);
+    dynamics_backend::computeJointJacobians(_impl, q);
 
     // Jf_full is reused across calls (unlike a fresh MatX::Zero() every
     // call), so it must be explicitly re-zeroed: a force marked `ignore`
@@ -1987,10 +1986,10 @@ void Model::_calculateJointForcesAndJacobian(
         Vec3 fi = f.segment(3 * i, 3);
 
         uint joint_id;
-        Vec6 f_res = pinocchio_wrapper::framejMfAct(_impl,
-                                                    force_data[i]->frame_id,
-                                                    fi,
-                                                    joint_id);
+        Vec6 f_res = dynamics_backend::framejMfAct(_impl,
+                                                   force_data[i]->frame_id,
+                                                   fi,
+                                                   joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -2012,10 +2011,10 @@ void Model::_calculateJointForcesAndJacobian(
 
         uint joint_id;
         Vec6 f_res =
-          pinocchio_wrapper::framejMfActWrench(_impl,
-                                               wrench_data[i]->frame_id,
-                                               wi,
-                                               joint_id);
+          dynamics_backend::framejMfActWrench(_impl,
+                                              wrench_data[i]->frame_id,
+                                              wi,
+                                              joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -2042,10 +2041,10 @@ void Model::_calculateJointForcesAndJacobian(
 
         uint joint_id;
         Vec6 f_res =
-          pinocchio_wrapper::framejMfActWrench(_impl,
-                                               thrust_data[i]->frame_id,
-                                               wi,
-                                               joint_id);
+          dynamics_backend::framejMfActWrench(_impl,
+                                              thrust_data[i]->frame_id,
+                                              wi,
+                                              joint_id);
 
         joint_forces[joint_id] += f_res;
     }
@@ -2054,7 +2053,7 @@ void Model::_calculateJointForcesAndJacobian(
 Model::DynamicsCache &Model::_dynamicsCache(
   ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces) const
 {
-    DynamicsCache &cache = pinocchio_wrapper::activeDynamicsCache(_impl);
+    DynamicsCache &cache = dynamics_backend::activeDynamicsCache(_impl);
 
     const std::vector<std::shared_ptr<Force>> &forces   = stage_forces.forces;
     const std::vector<std::shared_ptr<Force>> &wrenches = stage_forces.wrenches;
@@ -2063,8 +2062,8 @@ Model::DynamicsCache &Model::_dynamicsCache(
     // Offset of the thrusts' ignore flags
     const uint thrusts_ignored = forces.size() + wrenches.size();
 
-    bool same = pinocchio_wrapper::sameBits(cache.x, x) &&
-                pinocchio_wrapper::sameBits(cache.u, u) &&
+    bool same = dynamics_backend::sameBits(cache.x, x) &&
+                dynamics_backend::sameBits(cache.u, u) &&
                 cache.forces.size() == forces.size() &&
                 cache.wrenches.size() == wrenches.size() &&
                 cache.thrusts.size() == thrusts.size();

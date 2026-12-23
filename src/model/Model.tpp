@@ -55,7 +55,7 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
 {
     auto right_plus = [this, ctx](ConstVecXRef x, ConstVecXRef dx, VecXRef out)
     {
-        pinocchio_wrapper::integrate(_impl,
+        dynamics_backend::integrate(_impl,
                                      x.head(ctx->nq),
                                      dx.head(ctx->nv),
                                      out.head(ctx->nq));
@@ -70,7 +70,7 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
 
     auto right_minus = [this, ctx](ConstVecXRef x, ConstVecXRef y, VecXRef out)
     {
-        pinocchio_wrapper::difference(_impl,
+        dynamics_backend::difference(_impl,
                                       y.head(ctx->nq),
                                       x.head(ctx->nq),
                                       out.head(ctx->nv));
@@ -95,7 +95,7 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
         // TODO: forces in kinematic mode? (maybe free variables?)
         if constexpr (SM == SolverMode::Kinematics)
         {
-            pinocchio_wrapper::integrate(_impl, q, u.head(ctx->nu) * _dt, out);
+            dynamics_backend::integrate(_impl, q, u.head(ctx->nu) * _dt, out);
         }
         else if constexpr (SM == SolverMode::ForwardDynamics ||
                            SM == SolverMode::InverseDynamics ||
@@ -112,14 +112,14 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
             if constexpr (IS == IntegrationScheme::ExplicitEuler)
             {
                 step = v * _dt;
-                pinocchio_wrapper::integrate(_impl, q, step, out.head(ctx->nq));
+                dynamics_backend::integrate(_impl, q, step, out.head(ctx->nq));
                 out.tail(ctx->nv) = v + ddq * _dt;
             }
             else if constexpr (IS == IntegrationScheme::SemiImplicitEuler)
             {
                 out.tail(ctx->nv) = v + ddq * _dt;
                 step              = out.tail(ctx->nv) * _dt;
-                pinocchio_wrapper::integrate(_impl, q, step, out.head(ctx->nq));
+                dynamics_backend::integrate(_impl, q, step, out.head(ctx->nq));
             }
         }
     };
@@ -137,8 +137,8 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
 
             MatX Jint_v = MatX::Zero(ctx->nv, ctx->nv);
 
-            pinocchio_wrapper::dIntegrate(_impl, q, ctrl * _dt, dX, 0);
-            pinocchio_wrapper::dIntegrate(_impl, q, ctrl * _dt, Jint_v, 1);
+            dynamics_backend::dIntegrate(_impl, q, ctrl * _dt, dX, 0);
+            dynamics_backend::dIntegrate(_impl, q, ctrl * _dt, Jint_v, 1);
 
             dU.leftCols(ctx->nv) = Jint_v * _dt;
         }
@@ -191,8 +191,8 @@ std::shared_ptr<stagewise::StageDynamics> Model::_makeStageDynamics(
             Jint_q.setZero(ctx->nv, ctx->nv);
             Jint_v.setZero(ctx->nv, ctx->nv);
 
-            pinocchio_wrapper::dIntegrate(_impl, q, step, Jint_q, 0);
-            pinocchio_wrapper::dIntegrate(_impl, q, step, Jint_v, 1);
+            dynamics_backend::dIntegrate(_impl, q, step, Jint_q, 0);
+            dynamics_backend::dIntegrate(_impl, q, step, Jint_v, 1);
 
             dX.setZero(2 * ctx->nv, 2 * ctx->nv);
             dU.setZero(2 * ctx->nv, ctx->nu + ctx->force_width);
@@ -365,7 +365,7 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
     if constexpr (SM == SolverMode::ForwardDynamics)
     {
         std::tie(lb, ub) =
-          pinocchio_wrapper::modelBounds(_impl,
+          dynamics_backend::modelBounds(_impl,
                                          _bounded_joint_indices,
                                          _bounded_joint_indices_to_config,
                                          _free_flyer,
@@ -393,7 +393,7 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
         else
         {
             const auto [lb_effort, ub_effort] =
-              pinocchio_wrapper::modelEffortLimits(_impl);
+              dynamics_backend::modelEffortLimits(_impl);
 
             const uint offset = FloatingBase ? 6 : 0;
             for (uint i = 0; i < _dims.nu; ++i)
@@ -407,7 +407,7 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
                        SM == SolverMode::ReducedInverseDynamics)
     {
         std::tie(lb, ub) =
-          pinocchio_wrapper::modelBounds(_impl,
+          dynamics_backend::modelBounds(_impl,
                                          _bounded_joint_indices,
                                          _bounded_joint_indices_to_config,
                                          _free_flyer,
@@ -425,7 +425,7 @@ std::shared_ptr<stagewise::StageConstraints> Model::_makeStageInnateConstraints(
     else if constexpr (SM == SolverMode::Kinematics)
     {
         std::tie(lb, ub) =
-          pinocchio_wrapper::modelBounds(_impl,
+          dynamics_backend::modelBounds(_impl,
                                          _bounded_joint_indices,
                                          _bounded_joint_indices_to_config,
                                          _free_flyer,
@@ -652,7 +652,7 @@ Model::_makeStageIDTorqueConstraints(
            "ID torque constraints need an inverse dynamics solver mode!");
 
     VecX lb, ub;
-    std::tie(lb, ub) = pinocchio_wrapper::modelEffortLimits(_impl);
+    std::tie(lb, ub) = dynamics_backend::modelEffortLimits(_impl);
 
     if (ctx->tau_bound.size())
     {
@@ -838,11 +838,11 @@ void Model::_ensureAcceleration(DynamicsCache &cache) const
         if constexpr (WithForces)
         {
             _ensureJointForces(cache);
-            pinocchio_wrapper::aba(_impl, q, v, cache.ctrl, cache.fext, cache.ddq);
+            dynamics_backend::aba(_impl, q, v, cache.ctrl, cache.fext, cache.ddq);
         }
         else
         {
-            pinocchio_wrapper::aba(_impl, q, v, cache.ctrl, cache.ddq);
+            dynamics_backend::aba(_impl, q, v, cache.ctrl, cache.ddq);
         }
     }
     else if constexpr (SM == SolverMode::InverseDynamics)
@@ -912,7 +912,7 @@ void Model::_ensureTorqueDerivatives(DynamicsCache &cache) const
     if constexpr (WithForces)
     {
         _ensureJointForces(cache);
-        pinocchio_wrapper::computeRNEADerivatives(_impl,
+        dynamics_backend::computeRNEADerivatives(_impl,
                                                   q,
                                                   v,
                                                   cache.ddq,
@@ -923,7 +923,7 @@ void Model::_ensureTorqueDerivatives(DynamicsCache &cache) const
     }
     else
     {
-        pinocchio_wrapper::computeRNEADerivatives(_impl,
+        dynamics_backend::computeRNEADerivatives(_impl,
                                                   q,
                                                   v,
                                                   cache.ddq,
@@ -955,7 +955,7 @@ void Model::_ensureAccelerationDerivatives(DynamicsCache &cache) const
         if constexpr (WithForces)
         {
             _ensureForceJacobian(cache);
-            pinocchio_wrapper::computeABADerivatives(_impl,
+            dynamics_backend::computeABADerivatives(_impl,
                                                      q,
                                                      v,
                                                      ctrl,
@@ -966,7 +966,7 @@ void Model::_ensureAccelerationDerivatives(DynamicsCache &cache) const
         }
         else
         {
-            pinocchio_wrapper::computeABADerivatives(_impl,
+            dynamics_backend::computeABADerivatives(_impl,
                                                      q,
                                                      v,
                                                      ctrl,
@@ -1005,7 +1005,7 @@ void Model::_calculateReducedInverseFullAcceleration(DynamicsCache &cache) const
     MatX              &Muj      = cache.Muj;
     Eigen::LDLT<MatX> &Muu_ldlt = cache.Muu_ldlt;
 
-    pinocchio_wrapper::crba(_impl, q, M, true);
+    dynamics_backend::crba(_impl, q, M, true);
 
     VecX &bias = cache.bias;
     bias.resize(nv);
@@ -1015,11 +1015,11 @@ void Model::_calculateReducedInverseFullAcceleration(DynamicsCache &cache) const
     {
         _ensureJointForces(cache);
 
-        pinocchio_wrapper::rnea(_impl, q, v, ddq, cache.fext, bias);
+        dynamics_backend::rnea(_impl, q, v, ddq, cache.fext, bias);
     }
     else
     {
-        pinocchio_wrapper::rnea(_impl, q, v, ddq, bias);
+        dynamics_backend::rnea(_impl, q, v, ddq, bias);
     }
 
     const uint n_unact = nv - nu;

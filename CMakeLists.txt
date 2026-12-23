@@ -30,6 +30,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 option(SSQP_WITH_HPIPM "Link against HPIPM and BLASFEO" ON)
 option(SSQP_WITH_PIQP "Link against PIQP and BLASFEO" ON)
 option(SSQP_PIQP_OPENMP "Build PIQP with OpenMP for its parallel multistage solver" OFF)
+option(SSQP_WITH_ARTICULUS "Build the Articulus dynamics backend" ON)
 option(SSQP_ENABLE_PROFILING "Enable Tracy profiling" OFF)
 option(SSQP_DISABLE_LOGGING "Add -DDISABLE_LOGGING compile flag" OFF)
 option(SSQP_BUILD_EXAMPLES "Build example executables" OFF)
@@ -190,6 +191,15 @@ if(SSQP_WITH_PIQP)
 endif()
 
 include(VendorPinocchio)
+
+if(SSQP_WITH_ARTICULUS)
+    include(VendorArticulus)
+    target_link_libraries(ssqp PRIVATE $<BUILD_INTERFACE:articulus_vendored>)
+    target_compile_definitions(ssqp PUBLIC WITH_ARTICULUS=1)
+    # Ahead of the Pinocchio archives, which hold the loader's TinyXML2
+    list(APPEND SSQP_VENDORED_LIBS ${SSQP_ARTICULUS_LIBS})
+endif()
+
 target_link_libraries(ssqp PRIVATE $<BUILD_INTERFACE:pinocchio_vendored>)
 list(APPEND SSQP_VENDORED_LIBS -Wl,--start-group ${SSQP_PINOCCHIO_LIBS} -Wl,--end-group)
 

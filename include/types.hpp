@@ -298,6 +298,21 @@ inline const std::unordered_map<std::string, SolverMode> str_to_DM = {
     { "ReducedInverseDynamics", SolverMode::ReducedInverseDynamics }
 };
 
+/** Dynamics Backend Type
+ * The rigid body dynamics library a model's kinematics and dynamics are
+ * computed with
+ * Both give the same state layout, joint order and frame names
+ * Options:
+ *  - Pinocchio: Pinocchio (default)
+ *  - Articulus: Articulus, available when ssqp is built with
+ *    SSQP_WITH_ARTICULUS
+ */
+enum DynamicsBackendType
+{
+    Pinocchio = 0,
+    Articulus = 1
+};
+
 namespace presets
 {
 /** Model Preset

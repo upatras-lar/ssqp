@@ -1,5 +1,5 @@
 #include "model/stagewise/predefined/Constraints.hpp"
-#include "pinocchio_wrapper/PinocchioWrapper.hpp"
+#include "dynamics_backend/DynamicsBackend.hpp"
 
 #include <numeric>
 
@@ -594,7 +594,7 @@ void FloatingBaseRotationBound::evaluate_into(ConstVecXRef x, ConstVecXRef u,
 {
     Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
 
-    out = pinocchio_wrapper::logSO3(_Rref.transpose() * q.toRotationMatrix());
+    out = dynamics_backend::logSO3(_Rref.transpose() * q.toRotationMatrix());
 }
 
 void FloatingBaseRotationBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
@@ -603,7 +603,7 @@ void FloatingBaseRotationBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
     Eigen::Quaterniond q(x[6], x[3], x[4], x[5]);
 
     dX.block<3, 3>(0, 3) +=
-      pinocchio_wrapper::JlogSO3(_Rref.transpose() * q.toRotationMatrix());
+      dynamics_backend::JlogSO3(_Rref.transpose() * q.toRotationMatrix());
 }
 
 // FloatingBasePoseBound
@@ -698,7 +698,7 @@ void FloatingBasePoseBound::evaluate_into(ConstVecXRef x, ConstVecXRef u,
     Tfl.block<3, 1>(0, 3) = x.head<3>();
     Tfl(3, 3)             = 1.0;
 
-    out = pinocchio_wrapper::logSE3(_Tref_inv * Tfl);
+    out = dynamics_backend::logSE3(_Tref_inv * Tfl);
 }
 
 void FloatingBasePoseBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
@@ -711,7 +711,7 @@ void FloatingBasePoseBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
     Tfl.block<3, 1>(0, 3) = x.head<3>();
     Tfl(3, 3)             = 1.0;
 
-    Mat6 Jlog = pinocchio_wrapper::JlogSE3(_Tref_inv * Tfl);
+    Mat6 Jlog = dynamics_backend::JlogSE3(_Tref_inv * Tfl);
 
     dX.topLeftCorner<6, 6>() += Jlog;
 }
@@ -1177,7 +1177,7 @@ void FrameRotationBound::evaluate_into(ConstVecXRef x, ConstVecXRef u,
     std::tie(std::ignore, Rf) =
       _model->forwardKinematics(x.head(_nq), _frame_id);
 
-    out = pinocchio_wrapper::logSO3(_Rref.transpose() * Rf);
+    out = dynamics_backend::logSO3(_Rref.transpose() * Rf);
 }
 
 void FrameRotationBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
@@ -1189,7 +1189,7 @@ void FrameRotationBound::add_gradient(ConstVecXRef x, ConstVecXRef u,
 
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
     MatX Jw   = _jac_scratch.bottomRows(3);
-    Mat3 Jlog = pinocchio_wrapper::JlogSO3(_Rref.transpose() * Rf);
+    Mat3 Jlog = dynamics_backend::JlogSO3(_Rref.transpose() * Rf);
 
     dX.leftCols(_nv) += Jlog * Jw;
 }
@@ -1281,7 +1281,7 @@ void FramePoseBound::evaluate_into(ConstVecXRef x, ConstVecXRef u,
                                    VecXRef out) const
 {
     Mat4 Tf = _model->forwardKinematicsSE3(x.head(_nq), _frame_id);
-    out     = pinocchio_wrapper::logSE3(_Tref_inv * Tf);
+    out     = dynamics_backend::logSE3(_Tref_inv * Tf);
 }
 
 void FramePoseBound::add_gradient(ConstVecXRef x, ConstVecXRef u, MatXRef dX,
@@ -1290,7 +1290,7 @@ void FramePoseBound::add_gradient(ConstVecXRef x, ConstVecXRef u, MatXRef dX,
     Mat4 Tf = _model->forwardKinematicsSE3(x.head(_nq), _frame_id);
 
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
-    Mat6 Jlog = pinocchio_wrapper::JlogSE3(_Tref_inv * Tf);
+    Mat6 Jlog = dynamics_backend::JlogSE3(_Tref_inv * Tf);
 
     dX.leftCols(_nv) += Jlog * _jac_scratch;
 }

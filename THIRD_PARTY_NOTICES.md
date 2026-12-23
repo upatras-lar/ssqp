@@ -9,7 +9,8 @@ following projects. Their licenses are reproduced below.
 | [urdfdom](https://github.com/ros/urdfdom) | 4.0.0 | BSD-3-Clause | URDF parsing for Pinocchio |
 | [urdfdom_headers](https://github.com/ros/urdfdom_headers) | 1.1.1 | BSD-3-Clause | URDF parsing for Pinocchio |
 | [console_bridge](https://github.com/ros/console_bridge) | 1.0.2 | BSD-3-Clause | Logging for urdfdom |
-| [TinyXML-2](https://github.com/leethomason/tinyxml2) | 10.1.0 | Zlib | XML parsing for urdfdom |
+| [Articulus](https://github.com/upatras-lar/articulus) | 03580bb | BSD-3-Clause | Optional Articulus dynamics backend |
+| [TinyXML-2](https://github.com/leethomason/tinyxml2) | 10.1.0 | Zlib | XML parsing for urdfdom and Articulus |
 | [Boost](https://www.boost.org) (Filesystem, Serialization and headers) | See below | BSL-1.0 | Pinocchio dependency |
 | [BLASFEO](https://github.com/giaf/blasfeo) | 6049328 | BSD-2-Clause | Linear algebra for HPIPM and PIQP |
 | [HPIPM](https://github.com/giaf/hpipm) | 16a8db5 | BSD-2-Clause | Optional HPIPM QP backend |
@@ -137,6 +138,40 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Articulus
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2026, Konstantinos Chatzilygeroudis (https://costashatz.github.io, costashatz@upatras.gr)
+Copyright (c) 2026, Laboratory of Automation and Robotics (LAR), University of Patras (https://lar.upatras.gr)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## TinyXML-2

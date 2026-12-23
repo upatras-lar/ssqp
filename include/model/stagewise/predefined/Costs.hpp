@@ -4,7 +4,7 @@
 #include <memory>
 
 #include "types.hpp"
-#include "pinocchio_wrapper/PinocchioWrapper.hpp"
+#include "dynamics_backend/DynamicsBackend.hpp"
 #include "model/Model.hpp"
 #include "model/stagewise/StageCost.hpp"
 

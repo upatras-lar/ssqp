@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # Implementation details and test helpers, left out of the reference
-EXCLUDED_NAMESPACES = ("ssqp::pinocchio_wrapper", "ssqp::tests")
+EXCLUDED_NAMESPACES = ("ssqp::dynamics_backend", "ssqp::tests")
 
 # Anchor names for operators, whose symbols can't go in an anchor
 OPERATOR_NAMES = {

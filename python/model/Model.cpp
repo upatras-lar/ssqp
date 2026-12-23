@@ -105,6 +105,20 @@ void bind_Model(nb::module_ &m)
       .value("SemiImplicitEuler", IntegrationScheme::SemiImplicitEuler)
       .export_values();
 
+    nb::enum_<DynamicsBackendType>(m, "DynamicsBackend", R"doc(
+        Dynamics Backend
+        The rigid body dynamics library a model's kinematics and dynamics are
+        computed with
+        Both give the same state layout, joint order and frame names
+        Options:
+         - Pinocchio: Pinocchio (default)
+         - Articulus: Articulus, available when ssqp is built with
+           SSQP_WITH_ARTICULUS
+        )doc")
+      .value("Pinocchio", DynamicsBackendType::Pinocchio)
+      .value("Articulus", DynamicsBackendType::Articulus)
+      .export_values();
+
     nb::enum_<Preset>(m, "Preset", R"doc(
         Preset
         Use a preset urdf instead of supplying a path
@@ -331,6 +345,11 @@ void bind_Model(nb::module_ &m)
                 structure.terrain =
                   nb::cast<std::shared_ptr<Terrain>>(kwargs["terrain"]);
             }
+            if (kwargs.contains("backend"))
+            {
+                structure.backend =
+                  nb::cast<DynamicsBackendType>(kwargs["backend"]);
+            }
             if (kwargs.contains("solver_mode"))
             {
                 structure.solver_mode =
@@ -371,6 +390,7 @@ void bind_Model(nb::module_ &m)
             `from_preset` (ssqpy.model.Preset): Use a preset urdf instead of 
                 supplying a path; mutually exclusive with`urdf_path`, 
                 `mjcf_path` and `free_flyer`
+            `backend` (ssqpy.model.DynamicsBackend): The dynamics backend to use
             `solver_mode` (ssqpy.model.SolverMode): The solver mode to solve in
             `integration` (ssqpy.model.Integration): The integration method to use
             `ignore_innate_constraints` (bool): Whether to ignore XML constraints

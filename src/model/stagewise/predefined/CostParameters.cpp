@@ -517,8 +517,8 @@ void FloatingBaseSquaredRotationErrorCost::add_parameter_gradient(
     Mat3               R = q.toRotationMatrix();
 
     const Mat3 d       = R.transpose() * _desired_rotation;
-    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    const Vec3 phi     = dynamics_backend::logSO3(d);
+    const Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // The cost is 0.5 * sum (w_i phi_i)^2, and phi moves with the desired
     // rotation by Jr^-1
@@ -535,8 +535,8 @@ void FloatingBaseSquaredRotationErrorCost::add_parameter_gradient_product(
     Mat3               R = q.toRotationMatrix();
 
     const Mat3 d       = R.transpose() * _desired_rotation;
-    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    const Vec3 phi     = dynamics_backend::logSO3(d);
+    const Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // The error's Jacobian along s, J s, as in add_gradient
     const Vec3 Js = -j_r_inv * (d.transpose() * s_x.segment<3>(3));
@@ -593,7 +593,7 @@ void FloatingBaseSquaredPoseErrorCost::parameter_right_plus(ConstVecXRef theta,
         .normalized()
         .toRotationMatrix();
 
-    const Mat4 moved    = pose * pinocchio_wrapper::expSE3(dtheta.tail<6>());
+    const Mat4 moved    = pose * dynamics_backend::expSE3(dtheta.tail<6>());
     const Mat3 rotation = moved.topLeftCorner<3, 3>();
 
     out.resize(13);
@@ -616,15 +616,14 @@ void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient(ConstVecXRef x,
     pose(3, 3)                  = 1.0;
 
     const Mat4 d     = _desired_pose_inv * pose;
-    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    const Vec6 log6  = dynamics_backend::logSE3(d);
+    const Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     // The cost is 0.5 * D^T W D with W diagonal, and D moves with the desired
     // pose by -Jlog6 Ad(d^-1)
     out.head<6>() += 0.5 * log6.array().square().matrix();
-    out.tail<6>() -=
-      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
-      (Jlog6.transpose() * (_weight * log6));
+    out.tail<6>() -= dynamics_backend::SE3ToActionMatrixInverse(d).transpose() *
+                     (Jlog6.transpose() * (_weight * log6));
 }
 
 void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient_product(
@@ -640,8 +639,8 @@ void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient_product(
     pose(3, 3)                  = 1.0;
 
     const Mat4 d     = _desired_pose_inv * pose;
-    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    const Vec6 log6  = dynamics_backend::logSE3(d);
+    const Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     // The error's Jacobian along s, J s, as in add_gradient
     const Vec6 Js = Jlog6 * s_x.head<6>();
@@ -649,9 +648,8 @@ void FloatingBaseSquaredPoseErrorCost::add_parameter_gradient_product(
     // s^T J^T W D is linear in the diagonal of W, and D moves with the desired
     // pose by -Jlog6 Ad(d^-1), while the change of J is left out
     out.head<6>() += (Js.array() * log6.array()).matrix();
-    out.tail<6>() -=
-      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
-      (Jlog6.transpose() * (_weight * Js));
+    out.tail<6>() -= dynamics_backend::SE3ToActionMatrixInverse(d).transpose() *
+                     (Jlog6.transpose() * (_weight * Js));
 }
 
 // FloatingBaseSquaredVelocityErrorCost
@@ -933,8 +931,8 @@ void FrameSquaredRotationErrorCost::add_parameter_gradient(ConstVecXRef x,
       _model->forwardKinematics(x.head(_nq), _frame_id);
 
     const Mat3 d       = R.transpose() * _desired_rotation;
-    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    const Vec3 phi     = dynamics_backend::logSO3(d);
+    const Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // The cost is 0.5 * sum (w_i phi_i)^2, and phi moves with the desired
     // rotation by Jr^-1
@@ -955,8 +953,8 @@ void FrameSquaredRotationErrorCost::add_parameter_gradient_product(
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
     const Mat3 d       = R.transpose() * _desired_rotation;
-    const Vec3 phi     = pinocchio_wrapper::logSO3(d);
-    const Mat3 j_r_inv = pinocchio_wrapper::JlogSO3(d);
+    const Vec3 phi     = dynamics_backend::logSO3(d);
+    const Mat3 j_r_inv = dynamics_backend::JlogSO3(d);
 
     // The error's Jacobian along s, J s, as in add_gradient, with omega the
     // frame's angular tangent
@@ -1016,7 +1014,7 @@ void FrameSquaredPoseErrorCost::parameter_right_plus(ConstVecXRef theta,
         .normalized()
         .toRotationMatrix();
 
-    const Mat4 moved    = pose * pinocchio_wrapper::expSE3(dtheta.tail<6>());
+    const Mat4 moved    = pose * dynamics_backend::expSE3(dtheta.tail<6>());
     const Mat3 rotation = moved.topLeftCorner<3, 3>();
 
     out.resize(13);
@@ -1035,15 +1033,14 @@ void FrameSquaredPoseErrorCost::add_parameter_gradient(ConstVecXRef x,
     Mat4 pose = _model->forwardKinematicsSE3(x.head(_nq), _frame_id);
 
     const Mat4 d     = _desired_pose_inv * pose;
-    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    const Vec6 log6  = dynamics_backend::logSE3(d);
+    const Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     // The cost is 0.5 * D^T W D with W diagonal, and D moves with the desired
     // pose by -Jlog6 Ad(d^-1)
     out.head<6>() += 0.5 * log6.array().square().matrix();
-    out.tail<6>() -=
-      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
-      (Jlog6.transpose() * (_weight * log6));
+    out.tail<6>() -= dynamics_backend::SE3ToActionMatrixInverse(d).transpose() *
+                     (Jlog6.transpose() * (_weight * log6));
 }
 
 void FrameSquaredPoseErrorCost::add_parameter_gradient_product(
@@ -1056,8 +1053,8 @@ void FrameSquaredPoseErrorCost::add_parameter_gradient_product(
     _model->frameJacobian(x.head(_nq), _frame_id, true, _jac_scratch);
 
     const Mat4 d     = _desired_pose_inv * pose;
-    const Vec6 log6  = pinocchio_wrapper::logSE3(d);
-    const Mat6 Jlog6 = pinocchio_wrapper::JlogSE3(d);
+    const Vec6 log6  = dynamics_backend::logSE3(d);
+    const Mat6 Jlog6 = dynamics_backend::JlogSE3(d);
 
     // The error's Jacobian along s, J s, as in add_gradient, with xi the
     // frame's tangent
@@ -1068,9 +1065,8 @@ void FrameSquaredPoseErrorCost::add_parameter_gradient_product(
     // s^T J^T W D is linear in the diagonal of W, and D moves with the desired
     // pose by -Jlog6 Ad(d^-1), while the change of J is left out
     out.head<6>() += (Js.array() * log6.array()).matrix();
-    out.tail<6>() -=
-      pinocchio_wrapper::SE3ToActionMatrixInverse(d).transpose() *
-      (Jlog6.transpose() * (_weight * Js));
+    out.tail<6>() -= dynamics_backend::SE3ToActionMatrixInverse(d).transpose() *
+                     (Jlog6.transpose() * (_weight * Js));
 }
 
 // FrameSquaredVelocityErrorCost
