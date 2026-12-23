@@ -304,10 +304,9 @@ std::shared_ptr<StageCost> SquaredControlCost::clone() const
     return _clone_as<SquaredControlCost>();
 }
 
-// SquaredIDTorqueCost
-SquaredIDTorqueCost::SquaredIDTorqueCost(const Model       &model,
-                                         const double       weight,
-                                         const std::string &name)
+// SquaredTorqueCost
+SquaredTorqueCost::SquaredTorqueCost(const Model &model, const double weight,
+                                     const std::string &name)
   : PredefinedStageCost(model, name)
   , _model(&model)
   , _nq(model.nq())
@@ -318,15 +317,14 @@ SquaredIDTorqueCost::SquaredIDTorqueCost(const Model       &model,
 {
     // clang-format off
     assert((model.xml() || model.hasCustomProperties()) &&
-           "Cannot use SquaredIDTorqueCost with a custom Model with no custom properties set!");
+           "Cannot use SquaredTorqueCost with a custom Model with no custom properties set!");
     // clang-format on
-    assert((model.solverMode() == SolverMode::InverseDynamics ||
-            model.solverMode() == SolverMode::ReducedInverseDynamics) &&
-           "Cannot use SquaredIDTorqueCost with a non-ID solver mode!");
+    assert(model.solverMode() != SolverMode::Kinematics &&
+           "Cannot use SquaredTorqueCost in Kinematics mode!");
     _weight.setConstant(weight);
 }
-SquaredIDTorqueCost::SquaredIDTorqueCost(const Model &model, const VecX &weight,
-                                         const std::string &name)
+SquaredTorqueCost::SquaredTorqueCost(const Model &model, const VecX &weight,
+                                     const std::string &name)
   : PredefinedStageCost(model, name)
   , _model(&model)
   , _nq(model.nq())
@@ -337,31 +335,30 @@ SquaredIDTorqueCost::SquaredIDTorqueCost(const Model &model, const VecX &weight,
 {
     // clang-format off
     assert((model.xml() || model.hasCustomProperties()) &&
-           "Cannot use SquaredIDTorqueCost with a custom Model with no custom properties set!");
+           "Cannot use SquaredTorqueCost with a custom Model with no custom properties set!");
     // clang-format on
-    assert((model.solverMode() == SolverMode::InverseDynamics ||
-            model.solverMode() == SolverMode::ReducedInverseDynamics) &&
-           "Cannot use SquaredIDTorqueCost with a non-ID solver mode!");
+    assert(model.solverMode() != SolverMode::Kinematics &&
+           "Cannot use SquaredTorqueCost in Kinematics mode!");
     assert(weight.size() == _nu && "Invalid weight vector size");
 }
 
-void SquaredIDTorqueCost::set_weight(const double weight)
+void SquaredTorqueCost::set_weight(const double weight)
 {
     _weight.setConstant(weight);
 }
 
-void SquaredIDTorqueCost::set_weight(const VecX &weight)
+void SquaredTorqueCost::set_weight(const VecX &weight)
 {
     assert(weight.size() == _nu && "Invalid weight vector size");
     _weight = weight;
 }
 
-void SquaredIDTorqueCost::set_stage_forces(const StageForces &stage_forces)
+void SquaredTorqueCost::set_stage_forces(const StageForces &stage_forces)
 {
     if (_has_stage_forces && stage_forces != _stage_forces)
     {
         throw std::runtime_error(
-          "SquaredIDTorqueCost was added to stages with different forces; "
+          "SquaredTorqueCost was added to stages with different forces; "
           "construct one per stage instead");
     }
 
@@ -369,8 +366,8 @@ void SquaredIDTorqueCost::set_stage_forces(const StageForces &stage_forces)
     _has_stage_forces = true;
 }
 
-void SquaredIDTorqueCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
-                                        VecXRef out) const
+void SquaredTorqueCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
+                                      VecXRef out) const
 {
     _model->getActuatedTorqueVector(x, u, _tau_scratch, _stage_forces);
 
@@ -378,8 +375,8 @@ void SquaredIDTorqueCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
       0.5 * (_weight.array() * _tau_scratch.array()).matrix().squaredNorm();
 }
 
-void SquaredIDTorqueCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
-                                       VecXRef dx, VecXRef du) const
+void SquaredTorqueCost::add_gradient(ConstVecXRef x, ConstVecXRef u, VecXRef dx,
+                                     VecXRef du) const
 {
     // The torque weighted by the squared weights
     VecX &w_tau = _tau_scratch;
@@ -397,8 +394,8 @@ void SquaredIDTorqueCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
     du += dtau_du.transpose() * w_tau;
 }
 
-void SquaredIDTorqueCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
-                                         MatXRef Hxx) const
+void SquaredTorqueCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
+                                       MatXRef Hxx) const
 {
     MatX dtau_dx, dtau_du;
     _model->getActuatedTorqueVectorDerivatives(x,
@@ -412,8 +409,8 @@ void SquaredIDTorqueCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
     Hxx += dtau_dx.transpose() * W2 * dtau_dx;
 }
 
-void SquaredIDTorqueCost::add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
-                                         MatXRef Hxu) const
+void SquaredTorqueCost::add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
+                                       MatXRef Hxu) const
 {
     MatX dtau_dx, dtau_du;
     _model->getActuatedTorqueVectorDerivatives(x,
@@ -427,8 +424,8 @@ void SquaredIDTorqueCost::add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
     Hxu += dtau_dx.transpose() * W2 * dtau_du;
 }
 
-void SquaredIDTorqueCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
-                                         MatXRef Huu) const
+void SquaredTorqueCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
+                                       MatXRef Huu) const
 {
     MatX dtau_dx, dtau_du;
     _model->getActuatedTorqueVectorDerivatives(x,
@@ -441,9 +438,147 @@ void SquaredIDTorqueCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
            _weight.array().square().matrix().asDiagonal() * dtau_du;
 }
 
-std::shared_ptr<StageCost> SquaredIDTorqueCost::clone() const
+std::shared_ptr<StageCost> SquaredTorqueCost::clone() const
 {
-    return _clone_as<SquaredIDTorqueCost>();
+    return _clone_as<SquaredTorqueCost>();
+}
+
+// SquaredAccelerationCost
+SquaredAccelerationCost::SquaredAccelerationCost(const Model       &model,
+                                                 const double       weight,
+                                                 const std::string &name)
+  : PredefinedStageCost(model, name)
+  , _model(&model)
+  , _nv(model.nv())
+  , _weight(_nv)
+  , _a_scratch(_nv)
+{
+    // clang-format off
+    assert((model.xml() || model.hasCustomProperties()) &&
+           "Cannot use SquaredAccelerationCost with a custom Model with no custom properties set!");
+    // clang-format on
+    assert(model.solverMode() != SolverMode::Kinematics &&
+           "Cannot use SquaredAccelerationCost in Kinematics mode!");
+    _weight.setConstant(weight);
+}
+
+SquaredAccelerationCost::SquaredAccelerationCost(const Model       &model,
+                                                 const VecX        &weight,
+                                                 const std::string &name)
+  : PredefinedStageCost(model, name)
+  , _model(&model)
+  , _nv(model.nv())
+  , _weight(weight)
+  , _a_scratch(_nv)
+{
+    // clang-format off
+    assert((model.xml() || model.hasCustomProperties()) &&
+           "Cannot use SquaredAccelerationCost with a custom Model with no custom properties set!");
+    // clang-format on
+    assert(model.solverMode() != SolverMode::Kinematics &&
+           "Cannot use SquaredAccelerationCost in Kinematics mode!");
+    assert(weight.size() == _nv && "Invalid weight vector size");
+}
+
+void SquaredAccelerationCost::set_weight(const double weight)
+{
+    _weight.setConstant(weight);
+}
+
+void SquaredAccelerationCost::set_weight(const VecX &weight)
+{
+    assert(weight.size() == _nv && "Invalid weight vector size");
+    _weight = weight;
+}
+
+void SquaredAccelerationCost::set_stage_forces(const StageForces &stage_forces)
+{
+    if (_has_stage_forces && stage_forces != _stage_forces)
+    {
+        throw std::runtime_error(
+          "SquaredAccelerationCost was added to stages with different forces; "
+          "construct one per stage instead");
+    }
+
+    _stage_forces     = stage_forces;
+    _has_stage_forces = true;
+}
+
+void SquaredAccelerationCost::evaluate_into(ConstVecXRef x, ConstVecXRef u,
+                                            VecXRef out) const
+{
+    _model->getFullAccelerationVector(x, u, _a_scratch, _stage_forces);
+
+    out[0] =
+      0.5 * (_weight.array() * _a_scratch.array()).matrix().squaredNorm();
+}
+
+void SquaredAccelerationCost::add_gradient(ConstVecXRef x, ConstVecXRef u,
+                                           VecXRef dx, VecXRef du) const
+{
+    // The acceleration weighted by the squared weights
+    VecX &w_a = _a_scratch;
+    _model->getFullAccelerationVector(x, u, w_a, _stage_forces);
+    w_a.array() *= _weight.array().square();
+
+    _model->getFullAccelerationVectorDerivatives(x,
+                                                 u,
+                                                 _da_dx_scratch,
+                                                 _da_du_scratch,
+                                                 _stage_forces);
+
+    dx.noalias() += _da_dx_scratch.transpose() * w_a;
+    du.noalias() += _da_du_scratch.transpose() * w_a;
+}
+
+void SquaredAccelerationCost::add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
+                                             MatXRef Hxx) const
+{
+    _model->getFullAccelerationVectorDerivatives(x,
+                                                 u,
+                                                 _da_dx_scratch,
+                                                 _da_du_scratch,
+                                                 _stage_forces);
+
+    _weighted_jac_scratch.noalias() =
+      _weight.array().square().matrix().asDiagonal() * _da_dx_scratch;
+
+    Hxx.noalias() += _da_dx_scratch.transpose() * _weighted_jac_scratch;
+}
+
+void SquaredAccelerationCost::add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
+                                             MatXRef Hxu) const
+{
+    _model->getFullAccelerationVectorDerivatives(x,
+                                                 u,
+                                                 _da_dx_scratch,
+                                                 _da_du_scratch,
+                                                 _stage_forces);
+
+    _weighted_jac_scratch.noalias() =
+      _weight.array().square().matrix().asDiagonal() * _da_du_scratch;
+
+    Hxu.noalias() += _da_dx_scratch.transpose() * _weighted_jac_scratch;
+}
+
+void SquaredAccelerationCost::add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
+                                             MatXRef Huu) const
+{
+    _model->getFullAccelerationVectorDerivatives(x,
+                                                 u,
+                                                 _da_dx_scratch,
+                                                 _da_du_scratch,
+                                                 _stage_forces);
+
+    _weighted_jac_scratch.noalias() =
+      _weight.array().square().matrix().asDiagonal() * _da_du_scratch;
+
+    Huu.noalias() += _da_du_scratch.transpose() * _weighted_jac_scratch;
+}
+
+std::shared_ptr<StageCost> SquaredAccelerationCost::clone() const
+{
+    return _clone_as<SquaredAccelerationCost>();
 }
 
 // SquaredForceCost

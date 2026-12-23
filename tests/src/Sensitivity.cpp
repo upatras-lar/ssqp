@@ -1212,15 +1212,43 @@ void jointCostParameters()
 
 void torqueCostParameters()
 {
-    using model::stagewise::predefined::costs::SquaredIDTorqueCost;
+    using model::stagewise::predefined::costs::SquaredTorqueCost;
 
-    Go2Point            point(model::SolverMode::ReducedInverseDynamics);
-    SquaredIDTorqueCost cost(point.model, randomWeights(point.model.nu()));
-    requireAnalyticParameterGradient(cost,
-                                     point.x,
-                                     point.u,
-                                     point.ndx,
-                                     "SquaredIDTorqueCost");
+    for (const model::SolverMode mode :
+         { model::SolverMode::ForwardDynamics,
+           model::SolverMode::InverseDynamics,
+           model::SolverMode::ReducedInverseDynamics })
+    {
+        Go2Point          point(mode);
+        SquaredTorqueCost cost(point.model, randomWeights(point.model.nu()));
+        requireAnalyticParameterGradient(cost,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "SquaredTorqueCost");
+    }
+}
+
+void accelerationCostParameters()
+{
+    using model::stagewise::predefined::costs::SquaredAccelerationCost;
+
+    for (const model::SolverMode mode :
+         { model::SolverMode::ForwardDynamics,
+           model::SolverMode::InverseDynamics,
+           model::SolverMode::ReducedInverseDynamics })
+    {
+        // Random torques give large accelerations, so small weights keep the
+        // finite differences' roundoff within the tolerance
+        Go2Point                point(mode);
+        SquaredAccelerationCost cost(point.model,
+                                     0.01 * randomWeights(point.model.nv()));
+        requireAnalyticParameterGradient(cost,
+                                         point.x,
+                                         point.u,
+                                         point.ndx,
+                                         "SquaredAccelerationCost");
+    }
 }
 
 // The force part of the controls follows the model's controls
@@ -1696,8 +1724,11 @@ void addSensitivityTests(TestContainer &tests)
       std::make_shared<FunctionTest>("Sensitivity_CostParameters_JointCosts",
                                      jointCostParameters));
     tests.addTest(std::make_shared<FunctionTest>(
-      "Sensitivity_CostParameters_SquaredIDTorqueCost",
+      "Sensitivity_CostParameters_SquaredTorqueCost",
       torqueCostParameters));
+    tests.addTest(std::make_shared<FunctionTest>(
+      "Sensitivity_CostParameters_SquaredAccelerationCost",
+      accelerationCostParameters));
     tests.addTest(std::make_shared<FunctionTest>(
       "Sensitivity_CostParameters_SquaredForceCost",
       forceCostParameters));

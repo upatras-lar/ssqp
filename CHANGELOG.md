@@ -4,6 +4,35 @@ Each release on GitHub takes its notes from the matching section below, so
 every new version needs a `## [X.Y.Z] - YYYY-MM-DD` section before its tag is
 pushed.
 
+## [Unreleased]
+
+### Breaking changes
+- A stage's external forces are grouped in a new `StageForces` struct (linear forces, wrenches and thrusts). `Model.getFullAccelerationVector` and `Model.getActuatedTorqueVector` take a `stage_forces` argument instead of `forces` and `wrenches`, `StageCost::set_stage_forces` takes a `StageForces`, and `StageConstraints::set_forces` is replaced by `set_stage_forces`
+- In `ForwardDynamics` mode the control vector only holds the actuated joints: the floating base and unactuated joints are no longer part of it, so `nu` is smaller for floating base and underactuated models
+- In C++, `Preset` moved into the `model::presets` namespace
+- `SquaredIDTorqueCost` is renamed to `SquaredTorqueCost` and works in every solver mode except `Kinematics`, penalizing the controls in `ForwardDynamics` mode
+- Removed the dynamics parameter search (`DynamicsParamGradientDescent`, `DynamicsParamGaussNewton`) and the `parameter_size`, `parameters`, `parameter_gradient` and `update_parameters` methods of `StageDynamics`
+- Constraint Hessian products now enter the QP Hessian with the correct sign (see Fixed), so problems with nonlinear constraints can take a different number of iterations or converge to a different solution than before
+
+### Added
+- Solution sensitivity (`sensitivity` namespace): `ssqp_sensitivity` differentiates a solve with respect to the initial state and cost parameters through the KKT system of its active set, and a loss interface builds losses from stage costs and returns their gradient with respect to one or more costs in one call. Works for trajectory generation and MPC, with Python bindings. See `examples/sensitivity`
+- Cost parameters: `parameter_size`, `parameters`, `update_parameters`, `add_parameter_gradient` and `add_parameter_gradient_product` on costs, with analytic parameter gradients for the predefined costs, and `StageCost::clone()`
+- `ForceDim.Thrust`: a force along the frame's z axis with a reaction torque about it (`torque_coeff`), added with `Model.addThrust`, and `Model.getThrusts` and `Model.getStageForces`
+- `ForceBound` constraint
+- `SquaredAccelerationCost`, which penalizes the full acceleration in every solver mode except `Kinematics`, with `Model::getFullAccelerationVectorDerivatives` in C++
+- `Model.getActuatedTorqueVector` works in `ForwardDynamics` mode, where it returns the non-force part of the controls
+- `Quadrotor` and `AerialManipulator` model presets, with drone trajectory generation examples (reach and spin) in all three solver modes
+- Hessian damping solver parameters (`damping_init`, `damping_min`, `damping_max`, `damping_factor`), off by default
+- `ssqp.getMultipliers()` (`ssqp::guess()` in C++), the convergence data `state` of the last solve, and `MPC.solver()`
+- Go2 frontflip, G1 push-ups (with one hand and one leg options) and Tron2 walk trajectory generation examples, with the Tron2 URDF and MJCF
+- Go2 real MPC: jump improvements, stick drift gate, and a C++ implementation of the high-level planner and elevation map (`SSQP_BUILD_GO2_CONTROLLER`)
+
+### Changed
+- Documentation moved from MkDocs to Zensical, with Go2 real MPC videos on the onboard computer
+
+### Fixed
+- Constraint Hessian products were added to the QP Hessian with the wrong sign. The Lagrangian holds `-mu^T c`, so they now use the negated multipliers
+
 ## [0.2] - 2026-11-17
 
 ### Breaking changes

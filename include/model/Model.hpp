@@ -654,10 +654,21 @@ class Model
     void getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
                                    const StageForces &stage_forces = {}) const;
 
-    /** Returns the actuated-joint torque vector implied by the inverse
-     * dynamics computation for the given state and controls, accounting for
-     * the given forces
+    /** Derivatives of getFullAccelerationVector with respect to the state (x)
+     * and controls (u)
      *
+     * Output:
+     *  - `da_dx`: derivative with respect to the state (nv x 2*nv)
+     *  - `da_du`: derivative with respect to the controls (nv x u.size())
+     */
+    void getFullAccelerationVectorDerivatives(
+      ConstVecXRef x, ConstVecXRef u, MatX &da_dx, MatX &da_du,
+      const StageForces &stage_forces = {}) const;
+
+    /** Returns the actuated-joint torque vector for the given state and
+     * controls, accounting for the given forces
+     *
+     * For ForwardDynamics mode, this is the non-force part of the controls.
      * For InverseDynamics mode, this is the RNEA torque computed directly
      * from the (full) acceleration control. For ReducedInverseDynamics mode,
      * the full acceleration vector is reconstructed first (see
@@ -669,11 +680,9 @@ class Model
      *  - `x`: The model state
      *  - `u`: The model controls
      *  - `stage_forces`: The forces the force part of `u` refers to (see
-     *     stageForces)
+     *     stageForces); not used in ForwardDynamics mode
      *
      * Note: XML-based function
-     * Note: Assumes the model is in InverseDynamics or ReducedInverseDynamics
-     *   mode
      */
     VecX getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u,
                                  const StageForces &stage_forces = {}) const;
@@ -876,6 +885,14 @@ class Model
     void _getActuatedTorqueVectorReducedDerivatives(
       ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces,
       MatX &dtau_dx, MatX &dtau_du) const;
+
+    /** Implementation of getFullAccelerationVectorDerivatives for the given
+     * options, writing into `da_dx` and `da_du`, which must already be sized
+     */
+    template<bool FloatingBase, bool WithForces, SolverMode SM>
+    void _getFullAccelerationVectorDerivatives(ConstVecXRef x, ConstVecXRef u,
+                                               const StageForces &stage_forces,
+                                               MatX &da_dx, MatX &da_du) const;
 
     // Functionality functions
 

@@ -1315,5 +1315,53 @@ void Model::_getActuatedTorqueVectorReducedDerivatives(
         dtau_du.row(i) = dU_full.row(true_i);
     }
 }
+
+template<bool FloatingBase, bool WithForces, SolverMode SM>
+void Model::_getFullAccelerationVectorDerivatives(
+  ConstVecXRef x, ConstVecXRef u, const StageForces &stage_forces, MatX &da_dx,
+  MatX &da_du) const
+{
+    if constexpr (SM == SolverMode::ForwardDynamics)
+    {
+        DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
+        _ensureAccelerationDerivatives<FloatingBase, WithForces, SM>(cache);
+
+        da_dx.leftCols(_dims.nv)  = cache.ddq_dq;
+        da_dx.rightCols(_dims.nv) = cache.ddq_dv;
+
+        const uint offset = FloatingBase ? 6 : 0;
+        for (uint i = 0; i < _dims.nu; ++i)
+        {
+            da_du.col(i) = cache.Minv.col(offset + _actuated_joints[i]);
+        }
+
+        if constexpr (WithForces)
+        {
+            da_du.rightCols(cache.Jf.rows()).noalias() =
+              cache.Minv * cache.Jf.transpose();
+        }
+    }
+    else if constexpr (SM == SolverMode::InverseDynamics)
+    {
+        // The acceleration is the non-force part of the controls
+        da_dx.setZero();
+        da_du.setZero();
+        da_du.leftCols(_dims.nv).diagonal().setOnes();
+    }
+    else if constexpr (SM == SolverMode::ReducedInverseDynamics)
+    {
+        DynamicsCache &cache = _dynamicsCache(x, u, stage_forces);
+        _ensureAccelerationDerivatives<FloatingBase, WithForces, SM>(cache);
+
+        da_dx.leftCols(_dims.nv)  = cache.da_dq;
+        da_dx.rightCols(_dims.nv) = cache.da_dv;
+        da_du.leftCols(_dims.nu)  = cache.da_daj;
+
+        if constexpr (WithForces)
+        {
+            da_du.rightCols(cache.da_df.cols()) = cache.da_df;
+        }
+    }
+}
 }
 }

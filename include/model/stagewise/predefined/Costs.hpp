@@ -202,23 +202,23 @@ class SquaredControlCost : public PredefinedStageCost
     VecX       _weight;
 };
 
-/** Predefined squared inverse dynamics torque cost
+/** Predefined squared torque cost
  *
  * Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} \lVert \boldsymbol{w} \odot \boldsymbol{\tau} \rVert_2^2$
  * where:
- *  - $\boldsymbol{\tau}$ is the actuated-joint torque caused by the controls
- *    (see Model::getActuatedTorqueVector)
+ *  - $\boldsymbol{\tau}$ is the actuated-joint torque of the given state and
+ *    controls (see Model::getActuatedTorqueVector), of size `model.nu()`
  *  - $\boldsymbol{w}$ is the weight on the torque term
  *
- * Note that this cost assumes inverse dynamics is being used (i.e. treats
- * controls as accelerations)
+ * The torque depends on the model's solver mode:
+ *  - Forward Dynamics: the non-force part of the controls
+ *  - Inverse Dynamics: the inverse dynamics torque of every joint, base
+ *    included
+ *  - Reduced Inverse Dynamics: the inverse dynamics torque of the actuated
+ *    joints
  *
  * Assumes:
- *  - The model is in Inverse Dynamics or Reduced Inverse Dynamics mode, such
- *    that the state is made up of configuration and velocity and the
- *    controls are made up of accelerations (including base, for Inverse
- *    Dynamics; actuated joints only, for Reduced Inverse Dynamics) and
- *    potential forces
+ *  - The model is not in Kinematics mode
  *
  * The torque accounts for the forces of the stage the cost is added to, which
  * the model passes in when it's finalized. A single instance can only be
@@ -227,13 +227,13 @@ class SquaredControlCost : public PredefinedStageCost
  *
  * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
  */
-class SquaredIDTorqueCost : public PredefinedStageCost
+class SquaredTorqueCost : public PredefinedStageCost
 {
   public:
-    SquaredIDTorqueCost(const Model &model, const double weight,
-                        const std::string &name = "");
-    SquaredIDTorqueCost(const Model &model, const VecX &weight,
-                        const std::string &name = "");
+    SquaredTorqueCost(const Model &model, const double weight,
+                      const std::string &name = "");
+    SquaredTorqueCost(const Model &model, const VecX &weight,
+                      const std::string &name = "");
 
     void set_weight(const double weight);
     void set_weight(const VecX &weight);
@@ -280,6 +280,90 @@ class SquaredIDTorqueCost : public PredefinedStageCost
     // parameter gradient product
     MatX _dtau_dx_scratch, _dtau_du_scratch;
     VecX _dtau_s_scratch;
+};
+
+/** Predefined squared acceleration cost
+ *
+ * Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} \lVert \boldsymbol{w} \odot \boldsymbol{a} \rVert_2^2$
+ * where:
+ *  - $\boldsymbol{a}$ is the full acceleration of the given state and
+ *    controls (see Model::getFullAccelerationVector), of size `model.nv()`
+ *  - $\boldsymbol{w}$ is the weight on the acceleration term
+ *
+ * The acceleration depends on the model's solver mode:
+ *  - Forward Dynamics: the forward dynamics acceleration
+ *  - Inverse Dynamics: the non-force part of the controls
+ *  - Reduced Inverse Dynamics: the actuated accelerations in the controls,
+ *    along with the base and unactuated accelerations they imply
+ *
+ * Assumes:
+ *  - The model is not in Kinematics mode
+ *
+ * The acceleration accounts for the forces of the stage the cost is added to,
+ * which the model passes in when it's finalized. A single instance can only
+ * be added to several stages if they all have the same forces, so construct
+ * one instance per stage otherwise
+ *
+ * The Hessians use the Gauss-Newton approximation, which drops the second
+ * derivatives of the acceleration
+ *
+ * Parameters $\boldsymbol{\theta}$: the weight $\boldsymbol{w}$
+ */
+class SquaredAccelerationCost : public PredefinedStageCost
+{
+  public:
+    SquaredAccelerationCost(const Model &model, const double weight,
+                            const std::string &name = "");
+    SquaredAccelerationCost(const Model &model, const VecX &weight,
+                            const std::string &name = "");
+
+    void set_weight(const double weight);
+    void set_weight(const VecX &weight);
+
+    // Throws if the cost was already given different forces by another stage
+    void set_stage_forces(const StageForces &stage_forces) override;
+
+    void evaluate_into(ConstVecXRef x, ConstVecXRef u,
+                       VecXRef out) const override;
+    void add_gradient(ConstVecXRef x, ConstVecXRef u, VecXRef dx,
+                      VecXRef du) const override;
+    void add_hessian_xx(ConstVecXRef x, ConstVecXRef u,
+                        MatXRef Hxx) const override;
+    void add_hessian_xu(ConstVecXRef x, ConstVecXRef u,
+                        MatXRef Hxu) const override;
+    void add_hessian_uu(ConstVecXRef x, ConstVecXRef u,
+                        MatXRef Huu) const override;
+
+    std::shared_ptr<StageCost> clone() const override;
+
+    uint parameter_size() const override;
+    void parameters(VecX &out) const override;
+    void update_parameters(ConstVecXRef theta) override;
+    void add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                const double step, VecXRef out) override;
+    void add_parameter_gradient_product(ConstVecXRef x, ConstVecXRef u,
+                                        ConstVecXRef s_x, ConstVecXRef s_u,
+                                        const double step,
+                                        VecXRef      out) override;
+
+  protected:
+    const Model *_model;
+    const uint   _nv;
+    VecX         _weight;
+
+    // Forces of the stages this cost is added to
+    StageForces _stage_forces;
+    bool        _has_stage_forces = false;
+
+    // Holds the acceleration, sized once by the constructor
+    mutable VecX _a_scratch;
+
+    // Acceleration derivatives, and their rows scaled by the squared weights
+    mutable MatX _da_dx_scratch, _da_du_scratch, _weighted_jac_scratch;
+
+    // Product of the acceleration derivatives with a direction, for the
+    // parameter gradient product
+    VecX _da_s_scratch;
 };
 
 /** Predefined squared force cost

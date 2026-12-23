@@ -664,24 +664,26 @@ void bind_Costs(nb::module_ &m)
            nb::arg("weight"),
            "Sets the weight of each element.");
 
-    nb::class_<SquaredIDTorqueCost, StageCost>(m, "SquaredIDTorqueCost", R"doc(
-        Predefined squared inverse dynamics torque cost
+    nb::class_<SquaredTorqueCost, StageCost>(m, "SquaredTorqueCost", R"doc(
+        Predefined squared torque cost
 
         Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} \lVert \boldsymbol{w} \odot \boldsymbol{\tau} \rVert_2^2$
 
         where:
-         - $\boldsymbol{\tau}$ is the actuated-joint torque caused by the controls
+         - $\boldsymbol{\tau}$ is the actuated-joint torque of the given state
+           and controls (see `Model.getActuatedTorqueVector`), of size
+           `model.nu()`
          - $\boldsymbol{w}$ is the weight on the torque term
 
-        Note that this cost assumes inverse dynamics is being used (i.e. treats
-        controls as accelerations)
+        The torque depends on the model's solver mode:
+         - Forward Dynamics: the non-force part of the controls
+         - Inverse Dynamics: the inverse dynamics torque of every joint, base
+           included
+         - Reduced Inverse Dynamics: the inverse dynamics torque of the
+           actuated joints
 
         Assumes:
-         - The model is in Inverse Dynamics or Reduced Inverse Dynamics mode,
-           such that the state is made up of configuration and velocity and
-           the controls are made up of accelerations (including base, for
-           Inverse Dynamics; actuated joints only, for Reduced Inverse
-           Dynamics) and potential forces
+         - The model is not in Kinematics mode
 
         The torque accounts for the forces of the stage the cost is added to,
         which the model passes in when it's finalized. A single instance can
@@ -699,13 +701,65 @@ void bind_Costs(nb::module_ &m)
            nb::arg("weight"),
            nb::arg("name") = "")
       .def("set_weight",
-           static_cast<void (SquaredIDTorqueCost::*)(const double)>(
-             &SquaredIDTorqueCost::set_weight),
+           static_cast<void (SquaredTorqueCost::*)(const double)>(
+             &SquaredTorqueCost::set_weight),
            nb::arg("weight"),
            "Sets the same weight on every element.")
       .def("set_weight",
-           static_cast<void (SquaredIDTorqueCost::*)(const VecX &)>(
-             &SquaredIDTorqueCost::set_weight),
+           static_cast<void (SquaredTorqueCost::*)(const VecX &)>(
+             &SquaredTorqueCost::set_weight),
+           nb::arg("weight"),
+           "Sets the weight of each element.");
+
+    nb::class_<SquaredAccelerationCost, StageCost>(m,
+                                                   "SquaredAccelerationCost",
+                                                   R"doc(
+        Predefined squared acceleration cost
+
+        Defines the cost term $\ell(\boldsymbol{x}, \boldsymbol{u}) = \frac{1}{2} \lVert \boldsymbol{w} \odot \boldsymbol{a} \rVert_2^2$
+
+        where:
+         - $\boldsymbol{a}$ is the full acceleration of the given state and
+           controls (see `Model.getFullAccelerationVector`), of size
+           `model.nv()`
+         - $\boldsymbol{w}$ is the weight on the acceleration term
+
+        The acceleration depends on the model's solver mode:
+         - Forward Dynamics: the forward dynamics acceleration
+         - Inverse Dynamics: the non-force part of the controls
+         - Reduced Inverse Dynamics: the actuated accelerations in the
+           controls, along with the base and unactuated accelerations they
+           imply
+
+        Assumes:
+         - The model is not in Kinematics mode
+
+        The acceleration accounts for the forces of the stage the cost is added
+        to, which the model passes in when it's finalized. A single instance
+        can only be added to several stages if they all have the same forces,
+        so construct one instance per stage otherwise
+
+        The Hessians use the Gauss-Newton approximation, which drops the
+        second derivatives of the acceleration
+        )doc")
+      .def(nb::init<const Model &, const double, const std::string &>(),
+           nb::call_policy<keep_model>(),
+           nb::arg("model"),
+           nb::arg("weight"),
+           nb::arg("name") = "")
+      .def(nb::init<const Model &, const VecX &, const std::string &>(),
+           nb::call_policy<keep_model>(),
+           nb::arg("model"),
+           nb::arg("weight"),
+           nb::arg("name") = "")
+      .def("set_weight",
+           static_cast<void (SquaredAccelerationCost::*)(const double)>(
+             &SquaredAccelerationCost::set_weight),
+           nb::arg("weight"),
+           "Sets the same weight on every element.")
+      .def("set_weight",
+           static_cast<void (SquaredAccelerationCost::*)(const VecX &)>(
+             &SquaredAccelerationCost::set_weight),
            nb::arg("weight"),
            "Sets the weight of each element.");
 

@@ -1061,16 +1061,16 @@ void forwardDynamicsControlsAreActuatedTorques()
 void costSeesForcesAddedLater()
 {
     using model::stagewise::predefined::constraints::ContactConstraint;
-    using model::stagewise::predefined::costs::SquaredIDTorqueCost;
     using model::stagewise::predefined::costs::SquaredJointVelocityCost;
+    using model::stagewise::predefined::costs::SquaredTorqueCost;
 
     model::Model::Structure structure;
     structure.from_preset = model::presets::Preset::Go2;
     structure.solver_mode = model::SolverMode::ReducedInverseDynamics;
     model::Model model(1, 0.01, structure);
 
-    std::shared_ptr<SquaredIDTorqueCost> cost =
-      std::make_shared<SquaredIDTorqueCost>(model, 1.0);
+    std::shared_ptr<SquaredTorqueCost> cost =
+      std::make_shared<SquaredTorqueCost>(model, 1.0);
     model.addCost(0, cost);
     model.addConstraints<ContactConstraint>(0, model, "FL_foot");
     model.addCost<SquaredJointVelocityCost>(1, model, 1.0);
@@ -1098,16 +1098,16 @@ void costSeesForcesAddedLater()
 void torqueCostRejectsDifferentStageForces()
 {
     using model::stagewise::predefined::constraints::ContactConstraint;
-    using model::stagewise::predefined::costs::SquaredIDTorqueCost;
     using model::stagewise::predefined::costs::SquaredJointVelocityCost;
+    using model::stagewise::predefined::costs::SquaredTorqueCost;
 
     model::Model::Structure structure;
     structure.from_preset = model::presets::Preset::Go2;
     structure.solver_mode = model::SolverMode::ReducedInverseDynamics;
     model::Model model(2, 0.01, structure);
 
-    std::shared_ptr<SquaredIDTorqueCost> cost =
-      std::make_shared<SquaredIDTorqueCost>(model, 1.0);
+    std::shared_ptr<SquaredTorqueCost> cost =
+      std::make_shared<SquaredTorqueCost>(model, 1.0);
     model.addRunningCost(cost);
     model.addConstraints<ContactConstraint>(0, model, "FL_foot");
     model.addCost<SquaredJointVelocityCost>(2, model, 1.0);
@@ -2746,12 +2746,19 @@ void dynamicsCachesMatchFreshModel(const model::SolverMode mode)
             return m.forwardDynamics(q, v, a, joint_forces);
         case 12:
             return m.getActuatedTorqueVector(x, u, m.stageForces(k));
-        default:
+        case 13:
             m.getActuatedTorqueVectorDerivatives(x,
                                                  u,
                                                  dX,
                                                  dU,
                                                  m.stageForces(k));
+            break;
+        default:
+            m.getFullAccelerationVectorDerivatives(x,
+                                                   u,
+                                                   dX,
+                                                   dU,
+                                                   m.stageForces(k));
             break;
         }
 
@@ -2759,8 +2766,7 @@ void dynamicsCachesMatchFreshModel(const model::SolverMode mode)
         out << dX, dU;
         return out;
     };
-    // The torque functions only apply in the inverse dynamics modes
-    const uint kinds = mode == model::SolverMode::ForwardDynamics ? 12 : 14;
+    const uint kinds = 15;
 
     // Results of a model built for each query, so that nothing is reused
     std::map<std::tuple<uint, uint, uint>, MatX> fresh_results;

@@ -1635,6 +1635,9 @@ VecX Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u,
 void Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
                                       const StageForces &stage_forces) const
 {
+    assert(_solver_mode != SolverMode::Kinematics &&
+           "There is no acceleration in Kinematics mode");
+
     auto ct_floating_base = to_compile_time(_free_flyer);
     auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 
@@ -1674,11 +1677,35 @@ void Model::getFullAccelerationVector(ConstVecXRef x, ConstVecXRef u, VecXRef a,
     }
 }
 
+void Model::getFullAccelerationVectorDerivatives(
+  ConstVecXRef x, ConstVecXRef u, MatX &da_dx, MatX &da_du,
+  const StageForces &stage_forces) const
+{
+    assert(_solver_mode != SolverMode::Kinematics &&
+           "There is no acceleration in Kinematics mode");
+
+    da_dx.resize(_dims.nv, 2 * _dims.nv);
+    da_du.resize(_dims.nv, u.size());
+
+    std::visit(
+      [this, &x, &u, &stage_forces, &da_dx, &da_du](auto fb, auto sm, auto wf)
+      {
+          _getFullAccelerationVectorDerivatives<fb.value, wf.value, sm.value>(
+            x,
+            u,
+            stage_forces,
+            da_dx,
+            da_du);
+      },
+      to_compile_time(_free_flyer),
+      to_compile_time(_solver_mode),
+      to_compile_time(!stage_forces.empty()));
+}
+
 VecX Model::getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u,
                                     const StageForces &stage_forces) const
 {
-    VecX tau(_solver_mode == SolverMode::ReducedInverseDynamics ? _dims.nu
-                                                                : _dims.nv);
+    VecX tau(_solver_mode == SolverMode::InverseDynamics ? _dims.nv : _dims.nu);
     getActuatedTorqueVector(x, u, tau, stage_forces);
     return tau;
 }
@@ -1686,6 +1713,16 @@ VecX Model::getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u,
 void Model::getActuatedTorqueVector(ConstVecXRef x, ConstVecXRef u, VecXRef tau,
                                     const StageForces &stage_forces) const
 {
+    assert(_solver_mode != SolverMode::Kinematics &&
+           "There is no torque in Kinematics mode");
+
+    // ForwardDynamics: the controls are the actuated torques
+    if (_solver_mode == SolverMode::ForwardDynamics)
+    {
+        tau = u.head(_dims.nu);
+        return;
+    }
+
     auto ct_floating_base = to_compile_time(_free_flyer);
     auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 
@@ -1730,6 +1767,18 @@ void Model::getActuatedTorqueVectorDerivatives(
   ConstVecXRef x, ConstVecXRef u, MatX &dtau_dx, MatX &dtau_du,
   const StageForces &stage_forces) const
 {
+    assert(_solver_mode != SolverMode::Kinematics &&
+           "There is no torque in Kinematics mode");
+
+    // ForwardDynamics: the controls are the actuated torques
+    if (_solver_mode == SolverMode::ForwardDynamics)
+    {
+        dtau_dx.setZero(_dims.nu, 2 * _dims.nv);
+        dtau_du.setZero(_dims.nu, u.size());
+        dtau_du.leftCols(_dims.nu).diagonal().setOnes();
+        return;
+    }
+
     auto ct_floating_base = to_compile_time(_free_flyer);
     auto ct_with_forces   = to_compile_time(!stage_forces.empty());
 

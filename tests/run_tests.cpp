@@ -234,18 +234,19 @@ int main(int argc, char **argv)
     tests.addTest(ssqp::tests::generators::
                     get_squared_joint_velocity_cost_floating_base_grad_test());
 
-    tests.addTest(
-      ssqp::tests::generators::get_squared_ID_torque_cost_grad_test());
+    tests.addTest(ssqp::tests::generators::get_squared_torque_cost_grad_test());
 
     tests.addTest(
-      ssqp::tests::generators::get_squared_ID_torque_cost_reduced_grad_test());
+      ssqp::tests::generators::get_squared_torque_cost_reduced_grad_test());
 
     tests.addTest(ssqp::tests::generators::
-                    get_squared_ID_torque_cost_floating_base_grad_test());
+                    get_squared_torque_cost_floating_base_grad_test());
+
+    tests.addTest(ssqp::tests::generators::
+                    get_squared_torque_cost_reduced_floating_base_grad_test());
 
     tests.addTest(
-      ssqp::tests::generators::
-        get_squared_ID_torque_cost_reduced_floating_base_grad_test());
+      ssqp::tests::generators::get_squared_torque_cost_forward_grad_test());
 
     tests.addTest(
       ssqp::tests::generators::get_squared_control_cost_grad_test());
@@ -261,6 +262,8 @@ int main(int argc, char **argv)
           ssqp::tests::generators::get_thrust_dynamics_grad_test(sm));
         tests.addTest(
           ssqp::tests::generators::get_thrust_innate_constraint_grad_test(sm));
+        tests.addTest(
+          ssqp::tests::generators::get_squared_acceleration_cost_grad_test(sm));
     }
 
     for (const auto dim : { ssqp::model::ForceDim::Linear,

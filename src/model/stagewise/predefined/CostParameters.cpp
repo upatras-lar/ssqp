@@ -126,32 +126,32 @@ void SquaredControlCost::add_parameter_gradient_product(
         .matrix();
 }
 
-// SquaredIDTorqueCost
-uint SquaredIDTorqueCost::parameter_size() const
+// SquaredTorqueCost
+uint SquaredTorqueCost::parameter_size() const
 {
     return _nu;
 }
 
-void SquaredIDTorqueCost::parameters(VecX &out) const
+void SquaredTorqueCost::parameters(VecX &out) const
 {
     out = _weight;
 }
 
-void SquaredIDTorqueCost::update_parameters(ConstVecXRef theta)
+void SquaredTorqueCost::update_parameters(ConstVecXRef theta)
 {
     assert(theta.size() == _nu && "Invalid parameter vector size");
     _weight = theta;
 }
 
-void SquaredIDTorqueCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
-                                                 const double step, VecXRef out)
+void SquaredTorqueCost::add_parameter_gradient(ConstVecXRef x, ConstVecXRef u,
+                                               const double step, VecXRef out)
 {
     // The cost is 0.5 * sum (w_i tau_i)^2
     _model->getActuatedTorqueVector(x, u, _tau_scratch, _stage_forces);
     out += (_weight.array() * _tau_scratch.array().square()).matrix();
 }
 
-void SquaredIDTorqueCost::add_parameter_gradient_product(
+void SquaredTorqueCost::add_parameter_gradient_product(
   ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
   const double step, VecXRef out)
 {
@@ -169,6 +169,53 @@ void SquaredIDTorqueCost::add_parameter_gradient_product(
     out +=
       (2.0 * _weight.array() * _tau_scratch.array() * _dtau_s_scratch.array())
         .matrix();
+}
+
+// SquaredAccelerationCost
+uint SquaredAccelerationCost::parameter_size() const
+{
+    return _nv;
+}
+
+void SquaredAccelerationCost::parameters(VecX &out) const
+{
+    out = _weight;
+}
+
+void SquaredAccelerationCost::update_parameters(ConstVecXRef theta)
+{
+    assert(theta.size() == _nv && "Invalid parameter vector size");
+    _weight = theta;
+}
+
+void SquaredAccelerationCost::add_parameter_gradient(ConstVecXRef x,
+                                                     ConstVecXRef u,
+                                                     const double step,
+                                                     VecXRef      out)
+{
+    // The cost is 0.5 * sum (w_i a_i)^2
+    _model->getFullAccelerationVector(x, u, _a_scratch, _stage_forces);
+    out += (_weight.array() * _a_scratch.array().square()).matrix();
+}
+
+void SquaredAccelerationCost::add_parameter_gradient_product(
+  ConstVecXRef x, ConstVecXRef u, ConstVecXRef s_x, ConstVecXRef s_u,
+  const double step, VecXRef out)
+{
+    // s^T J^T (w^2 a) is linear in each w_i^2, with J the acceleration
+    // Jacobian
+    _model->getFullAccelerationVector(x, u, _a_scratch, _stage_forces);
+    _model->getFullAccelerationVectorDerivatives(x,
+                                                 u,
+                                                 _da_dx_scratch,
+                                                 _da_du_scratch,
+                                                 _stage_forces);
+
+    _da_s_scratch.noalias()  = _da_dx_scratch * s_x;
+    _da_s_scratch.noalias() += _da_du_scratch * s_u;
+
+    out += (2.0 * _weight.array() * _a_scratch.array() * _da_s_scratch.array())
+             .matrix();
 }
 
 // SquaredForceCost

@@ -89,13 +89,13 @@ def cvt(
 def control_cost(model, dynamics_mode, weight):
     # ForwardDynamics controls are torques, so SquaredControlCost already
     # penalizes torque. InverseDynamics/ReducedInverseDynamics controls are
-    # accelerations, so use SquaredIDTorqueCost to penalize the torque they
+    # accelerations, so use SquaredTorqueCost to penalize the torque they
     # imply instead, with the same weight. The torque cost takes the forces of
     # the stage it's added to, so construct one cost per stage (not a single
     # shared instance) if forces vary across the stages it's added to
     if dynamics_mode == ssqpy.model.SolverMode.ForwardDynamics:
         return ssqpy.model.costs.SquaredControlCost(model, weight)
-    return ssqpy.model.costs.SquaredIDTorqueCost(model, weight)
+    return ssqpy.model.costs.SquaredTorqueCost(model, weight)
 
 
 def generate_pendubot_problems(n, horizon, dynamics_mode):
@@ -411,7 +411,7 @@ def generate_go2_walk_problems(n_problems, dynamics_mode, seed=42):
             init_controls.extend(gait_manager.addStandingStage(k))
 
         # Constructed per-stage (not shared) since the gait's contact
-        # forces vary by stage, and a SquaredIDTorqueCost takes the forces
+        # forces vary by stage, and a SquaredTorqueCost takes the forces
         # of the stage it's added to
         for k in range(HORIZON):
             model.addCost(k, control_cost(model, dynamics_mode, U_WGT))
@@ -591,7 +591,7 @@ def generate_go2_multi_jump_problems(dynamics_mode):
 
     # Constructed per-stage (not shared) since the jump sequence's contact
     # forces vary heavily across the horizon (4 feet down to none while
-    # airborne), and a SquaredIDTorqueCost takes the forces of the stage it's
+    # airborne), and a SquaredTorqueCost takes the forces of the stage it's
     # added to
     for k in range(HORIZON):
         model.addCost(k, control_cost(model, dynamics_mode, U_WGT))

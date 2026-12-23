@@ -43,8 +43,8 @@ cost, so disabling every cost on a stage has no effect), and multiple costs can 
 `ssqpy.model.costs` (`ssqp::model::stagewise` in C++) ships a library of squared-error costs for common OCP
 objectives, all built on Pinocchio kinematics for XML-based models:
 
-`SquaredJointAngleCost`, `SquaredJointVelocityCost`, `SquaredControlCost`, `SquaredIDTorqueCost`,
-`SquaredForceCost`, `SquaredConfigurationErrorCost`, `FloatingBaseSquaredTranslationErrorCost`,
+`SquaredJointAngleCost`, `SquaredJointVelocityCost`, `SquaredControlCost`, `SquaredTorqueCost`,
+`SquaredAccelerationCost`, `SquaredForceCost`, `SquaredConfigurationErrorCost`, `FloatingBaseSquaredTranslationErrorCost`,
 `FloatingBaseSquaredRotationErrorCost`, `FloatingBaseSquaredPoseErrorCost`,
 `FloatingBaseSquaredVelocityErrorCost`, `FrameSquaredTranslationErrorCost`, `FrameSquaredTerrainHeightErrorCost`,
 `FrameSquaredRotationErrorCost`,

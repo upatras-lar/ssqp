@@ -1128,6 +1128,11 @@ void bind_Model(nb::module_ &m)
             {
                 throw std::runtime_error("Model was not loaded from XML");
             }
+            if (self.solverMode() == SolverMode::Kinematics)
+            {
+                throw std::runtime_error(
+                  "There is no acceleration in Kinematics mode");
+            }
             return self.getFullAccelerationVector(x, u, stage_forces);
         },
         nb::arg("x"),
@@ -1143,6 +1148,7 @@ void bind_Model(nb::module_ &m)
 
         Note: For Inverse dynamics mode, this function is trivial, since it only
         returns the non-force part of the control vector
+        Note: Not defined in Kinematics mode
         Note: XML-based function
         )doc")
       .def(
@@ -1156,11 +1162,10 @@ void bind_Model(nb::module_ &m)
             {
                 throw std::runtime_error("Model was not loaded from XML");
             }
-            if (self.solverMode() == SolverMode::ForwardDynamics)
+            if (self.solverMode() == SolverMode::Kinematics)
             {
                 throw std::runtime_error(
-                  "Model is in ForwardDynamics mode, where the controls are "
-                  "already the actuated torques");
+                  "There is no torque in Kinematics mode");
             }
             return self.getActuatedTorqueVector(x, u, stage_forces);
         },
@@ -1173,13 +1178,14 @@ void bind_Model(nb::module_ &m)
          - `x`: The model state
          - `u`: The model controls
          - `stage_forces`: The forces the force part of `u` refers to (see
-            `getStageForces`)
+            `getStageForces`); not used in Forward mode
 
-        The torques come from the inverse dynamics, accounting for the given
+        In Forward mode, the torques are the non-force part of the controls.
+        Otherwise they come from the inverse dynamics, accounting for the given
         forces. In Reduced Inverse mode, the full acceleration
         vector is reconstructed first (see `getFullAccelerationVector`)
 
-        Note: Only defined in Inverse and Reduced Inverse dynamics modes
+        Note: Not defined in Kinematics mode
         Note: XML-based function
         )doc")
       .def(

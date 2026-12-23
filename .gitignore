@@ -22,6 +22,7 @@
 
 # Documentation
 /docs/site/*
+/docs/site-check/
 /docs/docvenv/*
 /docs/api/*
 /docs/docs/cpp-reference/ssqp/
