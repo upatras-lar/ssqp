@@ -67,6 +67,10 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 find_package(Eigen3 REQUIRED NO_MODULE)
 
 file(GLOB_RECURSE LIB_SOURCES "src/*.cpp")
+if(NOT SSQP_WITH_ARTICULUS)
+    list(REMOVE_ITEM LIB_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/dynamics_backend/ArticulusBackend.cpp")
+endif()
 list(APPEND LIB_SOURCES "external/tracy/public/TracyClient.cpp")
 
 add_library(ssqp STATIC ${LIB_SOURCES})

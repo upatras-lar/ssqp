@@ -423,10 +423,13 @@ std::shared_ptr<model::Model> rotatingBody(uint horizon, const Mat3 &target)
         model->addCost<SquaredControlCost>(k, *model, 1e-3);
         model->addCost<SquaredForceCost>(k, *model, 1e-3);
     }
+    // Uneven weights make the Gauss-Newton Hessian change to first order with
+    // the rotation, while even ones leave it constant near the target up to
+    // roundoff
     model->addCost<FloatingBaseSquaredRotationErrorCost>(horizon,
                                                          *model,
                                                          target,
-                                                         50.0);
+                                                         Vec3(50.0, 20.0, 5.0));
 
     VecX init_state = VecX::Zero(model->nq() + model->nv());
     init_state[6]   = 1.0; // Identity quaternion (x, y, z, w)

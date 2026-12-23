@@ -1,5 +1,8 @@
 #include "dynamics_backend/DynamicsBackend.hpp"
 #include "dynamics_backend/PinocchioBackend.hpp"
+#ifdef WITH_ARTICULUS
+#include "dynamics_backend/ArticulusBackend.hpp"
+#endif
 
 #include <cstring>
 #include <memory>
@@ -11,10 +14,17 @@ namespace ssqp
 {
 namespace dynamics_backend
 {
+#ifdef WITH_ARTICULUS
+using BackendState = std::variant<std::shared_ptr<PinocchioState>,
+                                  std::shared_ptr<ArticulusState>>;
+#else
+using BackendState = std::variant<std::shared_ptr<PinocchioState>>;
+#endif
+
 struct ModelImpl
 {
     // State of the backend the model was made with
-    std::variant<std::shared_ptr<PinocchioState>> backend;
+    BackendState backend;
 
     // Dynamics caches, the default one first and then one per stage
     std::vector<std::unique_ptr<DynamicsCache>> dynamics_caches;
@@ -49,6 +59,11 @@ std::shared_ptr<ModelImpl> makeImpl(const model::DynamicsBackendType backend)
     case model::DynamicsBackendType::Pinocchio:
         impl->backend = makePinocchioState();
         break;
+#ifdef WITH_ARTICULUS
+    case model::DynamicsBackendType::Articulus:
+        impl->backend = makeArticulusState();
+        break;
+#endif
     default:
         throw std::invalid_argument(
           "ssqp was built without the requested dynamics backend");
