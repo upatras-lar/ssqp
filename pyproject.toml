@@ -44,6 +44,8 @@ sdist.include = [
     "/examples/assets/urdf/g1/g1_23dof.urdf",
     "/examples/assets/urdf/talos/talos.urdf",
     "/examples/assets/urdf/double_pendulum/double_pendulum.urdf",
+    "/examples/assets/urdf/quadrotor/quadrotor.urdf",
+    "/examples/assets/urdf/aerial_manipulator/aerial_manipulator.urdf",
 ]
 
 [tool.scikit-build.metadata.version]

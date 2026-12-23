@@ -4,7 +4,7 @@ Each release on GitHub takes its notes from the matching section below, so
 every new version needs a `## [X.Y.Z] - YYYY-MM-DD` section before its tag is
 pushed.
 
-## [Unreleased]
+## [0.3] - 2026-12-23
 
 ### Breaking changes
 - A stage's external forces are grouped in a new `StageForces` struct (linear forces, wrenches and thrusts). `Model.getFullAccelerationVector` and `Model.getActuatedTorqueVector` take a `stage_forces` argument instead of `forces` and `wrenches`, `StageCost::set_stage_forces` takes a `StageForces`, and `StageConstraints::set_forces` is replaced by `set_stage_forces`
